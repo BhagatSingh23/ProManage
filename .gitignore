@@ -1,0 +1,35 @@
+# OS & IDEs
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Environment & Secrets
+.env
+deploy/.env
+*.pem
+*.key
+
+# Backend (Maven / Java)
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/**/*.g.dart
+app/**/*.freezed.dart
+app/ios/Flutter/Flutter.framework
+app/ios/Flutter/Flutter.podspec
+app/android/.gradle/
+app/android/local.properties
+app/linux/flutter/ephemeral/
+app/macos/Flutter/ephemeral/
+app/windows/flutter/ephemeral/
+
+# Logs
+*.log

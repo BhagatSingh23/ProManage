@@ -1,0 +1,91 @@
+spring:
+  application:
+    name: promanage-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/promanage}
+    username: ${DB_APP_USER:promanage_app}
+    password: ${DB_APP_PASSWORD:promanage_app_dev_pw}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/promanage}
+    user: ${FLYWAY_USER:promanage_migrator}
+    password: ${FLYWAY_PASSWORD:promanage_migrator_dev_pw}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+      roles: PM
+      group:
+        readiness:
+          include: db
+        liveness:
+          include: livenessState
+  health:
+    mail:
+      enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: promanage
+      access-token-ttl: 15m
+      refresh-token-ttl: 14d
+      refresh-grace-window: 10s
+    tokens:
+      activation-ttl: 24h
+      password-reset-ttl: 1h
+    login-rate-limit:
+      max-attempts: 10
+      window: 1m
+  bootstrap:
+    pm-email: ${BOOTSTRAP_PM_EMAIL:}
+    pm-full-name: ${BOOTSTRAP_PM_FULL_NAME:Project Manager}
+  mail:
+    from: ${MAIL_FROM:noreply@promanage.local}
+  outbox:
+    poll-interval: 2s
+    batch-size: 20
+    visibility-timeout: 60s
+    max-attempts: 5
+    base-backoff: 5s
+    max-backoff: 5m
