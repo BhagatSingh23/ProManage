@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.13-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-promanage}
@@ -9,7 +9,7 @@ services:
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:-promanage_app}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-promanage_app_dev_pw}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -21,61 +21,52 @@ services:
       start_period: 5s
 
   mongo:
-    image: mongo:7
+    image: mongo:7.0.48
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-promanage_mongo}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-promanage_mongo_dev_pw}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-promanage}
+      MONGO_APP_USER: ${MONGO_APP_USER:-promanage_app}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:-promanage_app_dev_pw}
     ports:
-      - "${MONGO_PORT:-27017}:27017"
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
       - mongo_data:/data/db
+      - ./mongo/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')", "--quiet"]
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh -u \"$MONGO_INITDB_ROOT_USERNAME\" -p \"$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping')\" --quiet"
+        ]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 10s
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.9-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-promanage_redis_dev_pw}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$REDIS_PASSWORD\""]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-promanage_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-promanage_minio_dev_pw}
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
   mailpit:
-    image: axllent/mailpit:v1.21
+    image: axllent/mailpit:v1.21.8
     restart: unless-stopped
     ports:
-      - "${MAIL_PORT:-1025}:1025"
-      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAIL_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8025/readyz"]
       interval: 5s
@@ -94,8 +85,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_healthy
       mailpit:
         condition: service_healthy
     environment:
@@ -110,10 +99,21 @@ services:
       BOOTSTRAP_PM_FULL_NAME: ${BOOTSTRAP_PM_FULL_NAME:-Project Manager}
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-promanage_redis_dev_pw}
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DATABASE: ${MONGO_DATABASE:-promanage}
+      MONGO_APP_USER: ${MONGO_APP_USER:-promanage_app}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:-promanage_app_dev_pw}
+      MONGO_AUTH_SOURCE: ${MONGO_DATABASE:-promanage}
+      OUTBOX_DISPATCHER: ${OUTBOX_DISPATCHER:-redis}
+      CHAT_RECONCILE_SWEEP_INTERVAL: ${CHAT_RECONCILE_SWEEP_INTERVAL:-60s}
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/actuator/health/readiness"]
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/actuator/health/liveness"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -123,4 +123,3 @@ volumes:
   postgres_data:
   mongo_data:
   redis_data:
-  minio_data:

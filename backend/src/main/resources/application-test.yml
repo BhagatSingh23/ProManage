@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 4
+  task:
+    scheduling:
+      enabled: false
+
+app:
+  security:
+    jwt:
+      secret: test-jwt-secret-must-be-at-least-32-bytes-long-123456
+  outbox:
+    poll-interval: 60s
+    redis:
+      consumer-poll-interval: 60s
+      published-sweep-interval: 60s
+      processed-events-cleanup-interval: 60m

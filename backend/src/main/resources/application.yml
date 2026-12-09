@@ -20,6 +20,15 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/promanage}
     user: ${FLYWAY_USER:promanage_migrator}
     password: ${FLYWAY_PASSWORD:promanage_migrator_dev_pw}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+      connect-timeout: 2s
+    mongodb:
+      uri: ${MONGO_URI:mongodb://${MONGO_APP_USER:promanage_app}:${MONGO_APP_PASSWORD:promanage_app_dev_pw}@${MONGO_HOST:localhost}:${MONGO_PORT:27017}/${MONGO_DATABASE:promanage}?authSource=${MONGO_AUTH_SOURCE:promanage}}
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
@@ -50,7 +59,7 @@ management:
       roles: PM
       group:
         readiness:
-          include: db
+          include: ${READINESS_INCLUDE:db,redis,mongo}
         liveness:
           include: livenessState
   health:
@@ -83,9 +92,46 @@ app:
   mail:
     from: ${MAIL_FROM:noreply@promanage.local}
   outbox:
+    dispatcher: ${OUTBOX_DISPATCHER:redis}
     poll-interval: 2s
     batch-size: 20
     visibility-timeout: 60s
     max-attempts: 5
     base-backoff: 5s
     max-backoff: 5m
+    redis:
+      shard-count: ${OUTBOX_REDIS_SHARDS:8}
+      stream-prefix: promanage:outbox:shard
+      dlq-stream: promanage:outbox:dlq
+      consumer-group: promanage-workers
+      consumer-name: ${OUTBOX_CONSUMER_NAME:${HOSTNAME:}}
+      lease-ttl: 15s
+      consumer-poll-interval: 250ms
+      stale-consumer-timeout: 1h
+      stale-consumer-cleanup-interval: 15m
+      published-stale-timeout: 60s
+      published-sweep-interval: 30s
+      processed-events-retention: 7d
+      processed-events-cleanup-interval: 1h
+  chat:
+    reconcile-sweep-interval: ${CHAT_RECONCILE_SWEEP_INTERVAL:60s}
+    max-message-body-length: 4000
+    default-page-size: 50
+    max-page-size: 100
+    unread-cache-ttl: 5m
+    membership-cache-ttl: 30s
+    rate-limit:
+      max-messages: ${CHAT_RATE_LIMIT_MAX_MESSAGES:30}
+      window: ${CHAT_RATE_LIMIT_WINDOW:60s}
+    ws:
+      ticket-ttl: 30s
+      auth-timeout: 5s
+      heartbeat-interval: 25s
+      revalidation-interval: 30s
+      idle-timeout: 120s
+      max-frame-bytes: 65536
+      max-sessions-per-user: 5
+      send-time-limit: 10s
+      send-buffer-size-limit: 524288
+      pubsub-prefix: promanage:chat:ws
+      pubsub-recovery-interval: 1s
