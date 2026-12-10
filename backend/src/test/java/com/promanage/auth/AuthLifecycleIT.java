@@ -59,7 +59,7 @@ class AuthLifecycleIT extends IntegrationTestSupport {
     private CapturingEmailSender emailSender;
 
     @Autowired
-    private InMemoryLoginRateLimiter rateLimiter;
+    private RedisLoginRateLimiter rateLimiter;
 
     @Autowired
     private UserRepository userRepository;
