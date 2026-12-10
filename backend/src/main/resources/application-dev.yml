@@ -9,3 +9,6 @@ app:
   security:
     jwt:
       secret: ${JWT_SECRET:dev-only-jwt-secret-change-me-at-least-32-bytes-long}
+  github:
+    # Dev-only 32-byte key (base64 of "promanage-dev-github-key-32bytes"). Never use outside dev.
+    secret-encryption-key: ${APP_GITHUB_SECRET_ENCRYPTION_KEY:cHJvbWFuYWdlLWRldi1naXRodWIta2V5LTMyYnl0ZXM=}

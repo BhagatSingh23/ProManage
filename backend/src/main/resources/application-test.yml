@@ -10,6 +10,10 @@ app:
   security:
     jwt:
       secret: test-jwt-secret-must-be-at-least-32-bytes-long-123456
+  github:
+    # Test-only 32-byte key (base64 of "promanage-test-github-key-32byte").
+    secret-encryption-key: cHJvbWFuYWdlLXRlc3QtZ2l0aHViLWtleS0zMmJ5dGU=
+    ingest-sweep-interval: 1h
   outbox:
     poll-interval: 60s
     redis:

@@ -20,6 +20,8 @@ public interface EmployeeRepository extends JpaRepository<EmployeeEntity, UUID> 
 
     boolean existsByProjectIdAndGithubUsernameIgnoreCase(UUID projectId, String githubUsername);
 
+    java.util.Optional<EmployeeEntity> findByProjectIdAndGithubUsernameIgnoreCase(UUID projectId, String githubUsername);
+
     @Query("""
         SELECT e FROM EmployeeEntity e
         WHERE e.projectId = :projectId

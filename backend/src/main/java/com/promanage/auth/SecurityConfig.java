@@ -42,6 +42,7 @@ public class SecurityConfig {
                     "/api/v1/auth/password-reset/request",
                     "/api/v1/auth/password-reset/confirm"
                 ).permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/github/webhooks/**").permitAll()
                 .requestMatchers(HttpMethod.GET,
                     "/actuator/health",
                     "/actuator/health/liveness",

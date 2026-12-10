@@ -113,6 +113,20 @@ app:
       published-sweep-interval: 30s
       processed-events-retention: 7d
       processed-events-cleanup-interval: 1h
+  github:
+    secret-encryption-key: ${APP_GITHUB_SECRET_ENCRYPTION_KEY:}
+    secret-key-version: 1
+    payload-retention: ${APP_GITHUB_PAYLOAD_RETENTION:90d}
+    dedupe-retention: ${APP_GITHUB_DEDUPE_RETENTION:400d}
+    event-retention: ${APP_GITHUB_EVENT_RETENTION:90d}
+    retention-cleanup-interval: ${APP_GITHUB_RETENTION_CLEANUP_INTERVAL:1h}
+    ingest-sweep-interval: ${APP_GITHUB_INGEST_SWEEP_INTERVAL:60s}
+    ingest-stale-timeout: ${APP_GITHUB_INGEST_STALE_TIMEOUT:2m}
+    webhook:
+      max-payload-bytes: ${APP_GITHUB_WEBHOOK_MAX_PAYLOAD_BYTES:5242880}
+      rate-limit:
+        max-per-connection-per-minute: ${APP_GITHUB_RATE_LIMIT_CONNECTION_PER_MINUTE:600}
+        max-per-ip-per-minute: ${APP_GITHUB_RATE_LIMIT_IP_PER_MINUTE:120}
   chat:
     reconcile-sweep-interval: ${CHAT_RECONCILE_SWEEP_INTERVAL:60s}
     max-message-body-length: 4000

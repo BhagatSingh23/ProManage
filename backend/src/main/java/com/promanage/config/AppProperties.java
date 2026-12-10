@@ -11,6 +11,7 @@ public class AppProperties {
     private Mail mail = new Mail();
     private Outbox outbox = new Outbox();
     private Chat chat = new Chat();
+    private Github github = new Github();
 
     public Security getSecurity() {
         return security;
@@ -52,10 +53,153 @@ public class AppProperties {
         this.chat = chat;
     }
 
+    public Github getGithub() {
+        return github;
+    }
+
+    public void setGithub(Github github) {
+        this.github = github;
+    }
+
+    public static class Github {
+        private String secretEncryptionKey;
+        private int secretKeyVersion = 1;
+        private Duration payloadRetention = Duration.ofDays(90);
+        private Duration dedupeRetention = Duration.ofDays(400);
+        private Duration eventRetention = Duration.ofDays(90);
+        private Duration retentionCleanupInterval = Duration.ofHours(1);
+        private Duration ingestSweepInterval = Duration.ofSeconds(60);
+        private Duration ingestStaleTimeout = Duration.ofMinutes(2);
+        private Webhook webhook = new Webhook();
+
+        public String getSecretEncryptionKey() {
+            return secretEncryptionKey;
+        }
+
+        public void setSecretEncryptionKey(String secretEncryptionKey) {
+            this.secretEncryptionKey = secretEncryptionKey;
+        }
+
+        public int getSecretKeyVersion() {
+            return secretKeyVersion;
+        }
+
+        public void setSecretKeyVersion(int secretKeyVersion) {
+            this.secretKeyVersion = secretKeyVersion;
+        }
+
+        public Duration getPayloadRetention() {
+            return payloadRetention;
+        }
+
+        public void setPayloadRetention(Duration payloadRetention) {
+            this.payloadRetention = payloadRetention;
+        }
+
+        public Duration getDedupeRetention() {
+            return dedupeRetention;
+        }
+
+        public void setDedupeRetention(Duration dedupeRetention) {
+            this.dedupeRetention = dedupeRetention;
+        }
+
+        public Duration getEventRetention() {
+            return eventRetention;
+        }
+
+        public void setEventRetention(Duration eventRetention) {
+            this.eventRetention = eventRetention;
+        }
+
+        public Duration getRetentionCleanupInterval() {
+            return retentionCleanupInterval;
+        }
+
+        public void setRetentionCleanupInterval(Duration retentionCleanupInterval) {
+            this.retentionCleanupInterval = retentionCleanupInterval;
+        }
+
+        public Duration getIngestSweepInterval() {
+            return ingestSweepInterval;
+        }
+
+        public void setIngestSweepInterval(Duration ingestSweepInterval) {
+            this.ingestSweepInterval = ingestSweepInterval;
+        }
+
+        public Duration getIngestStaleTimeout() {
+            return ingestStaleTimeout;
+        }
+
+        public void setIngestStaleTimeout(Duration ingestStaleTimeout) {
+            this.ingestStaleTimeout = ingestStaleTimeout;
+        }
+
+        public Webhook getWebhook() {
+            return webhook;
+        }
+
+        public void setWebhook(Webhook webhook) {
+            this.webhook = webhook;
+        }
+
+        public static class Webhook {
+            private long maxPayloadBytes = 5L * 1024 * 1024;
+            private RateLimit rateLimit = new RateLimit();
+
+            public long getMaxPayloadBytes() {
+                return maxPayloadBytes;
+            }
+
+            public void setMaxPayloadBytes(long maxPayloadBytes) {
+                this.maxPayloadBytes = maxPayloadBytes;
+            }
+
+            public RateLimit getRateLimit() {
+                return rateLimit;
+            }
+
+            public void setRateLimit(RateLimit rateLimit) {
+                this.rateLimit = rateLimit;
+            }
+        }
+
+        public static class RateLimit {
+            private int maxPerConnectionPerMinute = 600;
+            private int maxPerIpPerMinute = 120;
+
+            public int getMaxPerConnectionPerMinute() {
+                return maxPerConnectionPerMinute;
+            }
+
+            public void setMaxPerConnectionPerMinute(int maxPerConnectionPerMinute) {
+                this.maxPerConnectionPerMinute = maxPerConnectionPerMinute;
+            }
+
+            public int getMaxPerIpPerMinute() {
+                return maxPerIpPerMinute;
+            }
+
+            public void setMaxPerIpPerMinute(int maxPerIpPerMinute) {
+                this.maxPerIpPerMinute = maxPerIpPerMinute;
+            }
+        }
+    }
+
     public static class Security {
         private Jwt jwt = new Jwt();
         private Tokens tokens = new Tokens();
         private LoginRateLimit loginRateLimit = new LoginRateLimit();
+        private java.util.List<String> trustedProxies = java.util.List.of();
+
+        public java.util.List<String> getTrustedProxies() {
+            return trustedProxies;
+        }
+
+        public void setTrustedProxies(java.util.List<String> trustedProxies) {
+            this.trustedProxies = trustedProxies == null ? java.util.List.of() : trustedProxies;
+        }
 
         public Jwt getJwt() {
             return jwt;

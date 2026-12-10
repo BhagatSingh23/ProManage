@@ -64,6 +64,24 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.CONFLICT, problemType, title, detail);
     }
 
+    public static ApiException payloadTooLarge(String detail) {
+        return new ApiException(
+            HttpStatus.PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "Payload Too Large",
+            detail
+        );
+    }
+
+    public static ApiException unsupportedMediaType(String detail) {
+        return new ApiException(
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Unsupported Media Type",
+            detail
+        );
+    }
+
     public static ApiException tooManyRequests(String detail, long retryAfterSeconds) {
         return new ApiException(
             HttpStatus.TOO_MANY_REQUESTS,
