@@ -14,8 +14,11 @@ import 'package:promanage_app/features/dashboard/presentation/dashboard_screen.d
 import 'package:promanage_app/features/employees/presentation/employee_detail_screen.dart';
 import 'package:promanage_app/features/employees/presentation/employees_screen.dart';
 import 'package:promanage_app/features/github/presentation/github_screen.dart';
-import 'package:promanage_app/features/placeholders/presentation/coming_soon_screen.dart';
+import 'package:promanage_app/features/notifications/presentation/notifications_screen.dart';
 import 'package:promanage_app/features/projects/presentation/projects_screen.dart';
+import 'package:promanage_app/features/settings/presentation/settings_screen.dart';
+import 'package:promanage_app/features/tasks/presentation/task_detail_screen.dart';
+import 'package:promanage_app/features/tasks/presentation/tasks_screen.dart';
 import 'package:promanage_app/features/teams/presentation/hierarchy_screen.dart';
 import 'package:promanage_app/features/teams/presentation/team_detail_screen.dart';
 import 'package:promanage_app/features/teams/presentation/teams_screen.dart';
@@ -110,12 +113,12 @@ GoRouter createAppRouter(Ref ref, {String initialLocation = '/dashboard'}) {
           ),
           GoRoute(
             path: '/tasks',
-            builder: (_, _) => const ComingSoonScreen(
-              title: 'Tasks',
-              phaseLabel: 'Phase 5',
-              description:
-                  'Team task boards, assignments, and GitHub issue links arrive in Phase 5.',
-              icon: Icons.check_box_outlined,
+            builder: (_, _) => const TasksScreen(),
+          ),
+          GoRoute(
+            path: '/tasks/:taskId',
+            builder: (_, state) => TaskDetailScreen(
+              taskId: state.pathParameters['taskId']!,
             ),
           ),
           GoRoute(
@@ -134,23 +137,27 @@ GoRouter createAppRouter(Ref ref, {String initialLocation = '/dashboard'}) {
           ),
           GoRoute(
             path: '/notifications',
-            builder: (_, _) => const ComingSoonScreen(
-              title: 'Notifications',
-              phaseLabel: 'Phase 5',
-              description:
-                  'In-app notifications and unread tracking arrive in Phase 5.',
-              icon: Icons.notifications_outlined,
-            ),
+            builder: (_, _) => const NotificationsScreen(),
           ),
           GoRoute(
             path: '/settings',
-            builder: (_, _) => const ComingSoonScreen(
-              title: 'Settings',
-              phaseLabel: 'Phase 5',
-              description:
-                  'User preferences, project settings, audit viewer, and failed-job console arrive in Phase 5.',
-              icon: Icons.settings_outlined,
-            ),
+            builder: (_, _) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/admin/audit',
+            redirect: (_, _) {
+              final user = ref.read(authControllerProvider).user;
+              return user?.isPm == true ? null : '/dashboard';
+            },
+            builder: (_, _) => const SettingsScreen(initialTab: 2),
+          ),
+          GoRoute(
+            path: '/admin/dlq',
+            redirect: (_, _) {
+              final user = ref.read(authControllerProvider).user;
+              return user?.isPm == true ? null : '/dashboard';
+            },
+            builder: (_, _) => const SettingsScreen(initialTab: 3),
           ),
         ],
       ),

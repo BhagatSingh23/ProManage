@@ -343,11 +343,11 @@ void main() {
         '/projects': 'Create Deployment Project',
         '/teams': 'All project teams',
         '/employees': 'Add Employee',
-        '/tasks': 'Coming in Phase 5',
+        '/tasks': 'Tasks',
         '/chats': 'Chats',
         '/github': 'GitHub Activity',
-        '/notifications': 'Coming in Phase 5',
-        '/settings': 'Coming in Phase 5',
+        '/notifications': 'Notifications',
+        '/settings': 'Settings',
         '/dashboard': 'Welcome, Lead PM',
       };
 

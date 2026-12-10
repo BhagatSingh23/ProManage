@@ -1,6 +1,6 @@
 # ProManage Progress
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## Phase 1: Foundation (Complete)
 
@@ -92,20 +92,29 @@ Last updated: 2026-12-09
   - Verified `flutter analyze` (0 issues), `flutter test` (52/52 passed), `flutter build macos`, and backend chat suites (`Chat*`: 35 tests, 0 failures).
   - **Platform verification scope:** Verified on **macOS** only; **Android**, **Windows**, and **Linux** builds/runs were **not verified** in Phase 4b. No live GitHub webhook delivery or live macOS integration test was run for 4b.
   - **Phase 4b boundary:** no notifications (Phase 5), no DLQ replay, no URL launcher, no Git actions.
-- **Phase 5 (Next):** Task management, notifications, settings/audit/jobs, and the deferred DLQ replay endpoint.
-- **ADRs:** `docs/adr/0003-phase2-teams-employees-and-pm-transfer.md`, `docs/adr/0004-phase2b-redis-streams-outbox.md`, `docs/adr/0005-flutter-macos-keychain-and-cleartext.md`, `docs/adr/0006-phase3-chat-and-reconciler.md`, `docs/adr/0007-github-webhook-ingestion.md`, `docs/adr/0008-github-routing-chat-and-feed.md`, `docs/adr/0009-phase4b-github-ui-and-room-discovery.md`; OpenAPI snapshot updated in `docs/openapi.json`.
+- **Phase 5a (Complete — Backend Tasks):**
+  - Flyway `V5__tasks_and_notifications.sql` and `V7__task_spec_statuses.sql`: `tasks` (SPEC statuses `BACKLOG`, `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `BLOCKED`, `COMPLETED`, `version` optimistic locking, optional `github_pr_url` / `github_pr_number` / `github_repo_id`), `notifications`, and indexes.
+  - `com.promanage.task` (`TaskController`, `TaskService`, `TaskStatus`, `TaskEntity`, DTOs): team-scoped CRUD, SPEC role matrix (`PM`, `LEAD`, `SENIOR` full CRUD on accessible teams; `ENGINEER` status-only updates on tasks assigned to themselves; `404` for non-members), active-member assignee validation (`400`), archived-team `409`, transition & stale-version `409`, audit & outbox (`TASK_CREATED`, `TASK_ASSIGNED`, `TASK_STATUS_CHANGED`), OpenAPI updated.
+  - Tests: `TaskIT` split into 6 focused tests covering PM/LEAD, SENIOR, ENGINEER, non-member 404/invalid assignee 400, SPEC status transitions & optimistic lock 409, and archived-team 409.
+- **Phase 5b (Complete — Notifications, PM Audit Viewer, DLQ Management & Security Hardening):**
+  - `com.promanage.notification` (`NotificationController`, `NotificationService`, `NotificationOutboxHandler`): idempotent notification creation from `TASK_CREATED`, `TASK_ASSIGNED`, `TASK_STATUS_CHANGED` via `processed_events`, paginated list with `unreadOnly`, unread count, mark-read, mark-all-read (`NotificationIT`).
+  - `com.promanage.admin` (`AdminController`, `AdminAuditService`, `AdminDlqService`): PM-only audit viewer with pagination, filters, and recursive case-insensitive metadata redaction; PM-only DLQ summary, inspection, and Postgres `DEAD` retry (`ADMIN_DLQ_RETRY` audit + `409` on concurrent retry, `AdminAuditAndOutboxDlqIT` split into 3 focused tests).
+  - Security hardening: replaced `InMemoryLoginRateLimiter` with atomic Lua `RedisLoginRateLimiter` + bounded in-process fallback (`MAX_FALLBACK_KEYS = 10_000`, ADR 0010) and `ClientIpResolver` trusted-proxy validation (`AuthProxyTrustIT`, `RedisLoginRateLimiterIT`).
+- **Phase 5c (Complete — Flutter Tasks, Notifications, Settings/Audit/DLQ UI):**
+  - `app/lib/features/tasks/`: Board (all 6 SPEC status columns) + List toggle, team & assignee filters, role-aware actions (`PM`/`LEAD`/assignee status-only), `409` error banner, Task Detail with GitHub PR metadata & copy link.
+  - `app/lib/features/notifications/`: `NotificationsScreen` with `All`/`Unread only` filters, `Mark read`, `Mark all read`, safe internal deep-link routing (`isSafeDeepLinkRoute`), `30s` polling + `WidgetsBindingObserver` app-resume refresh.
+  - `app/lib/features/settings/`: `SettingsScreen` (User Settings, PM-only Project Settings, Audit Viewer with filters & pagination, DLQ Console with Retry confirmation dialog) + router-level PM guards on `/admin/audit` and `/admin/dlq` (`app_router_guard_test.dart`).
+  - Verified `flutter analyze` (0 issues), `flutter test` (57/57), `flutter build macos`, `integration_test/live_macos_phase5_test.dart`, bad-signature (`401`) live webhook check, and full backend `mvn -B clean verify` under Redis (`169/169`, `0` skipped) and Postgres (`169/169`, `8` `RedisOutboxIT` skipped) dispatchers.
+  - **Platform verification scope:** Verified on **macOS** only; **Android**, **Windows**, and **Linux** builds/runs were **not verified**.
+- **Phase 6 (Next):** Hardening, remaining notification types, and non-macOS platform verification.
+- **ADRs:** `docs/adr/0003-phase2-teams-employees-and-pm-transfer.md`, `docs/adr/0004-phase2b-redis-streams-outbox.md`, `docs/adr/0005-flutter-macos-keychain-and-cleartext.md`, `docs/adr/0006-phase3-chat-and-reconciler.md`, `docs/adr/0007-github-webhook-ingestion.md`, `docs/adr/0008-github-routing-chat-and-feed.md`, `docs/adr/0009-phase4b-github-ui-and-room-discovery.md`, `docs/adr/0010-phase5b-login-rate-limiter-fail-open.md`; OpenAPI snapshot updated in `docs/openapi.json`.
 
 ### Known Debt
-- **`InMemoryLoginRateLimiter` is single-instance without eviction:** Login attempt buckets live in an in-memory `ConcurrentHashMap` with no periodic key cleanup and no cross-instance sharing. Acceptable for single-instance Phase 1; move to Redis-backed rate limiting before running multiple backend instances (Phase 2/6).
-- **Postgres polling outbox in Phase 1:** `PostgresOutboxDispatcher` polls `outbox_events` with `FOR UPDATE SKIP LOCKED` behind `OutboxPublisher` / `OutboxDispatcher` interfaces. Publishing to Redis Streams consumer groups is deferred to Phase 2 per `docs/SPEC.md` §15.
+- **Deferred notification types & task issue link (Phase 6):** Phase 5b/5c implements notifications for `TASK_CREATED`, `TASK_ASSIGNED`, `TASK_STATUS_CHANGED`, `INVITATION`, `TEAM_MEMBERSHIP`, `LEAD_ASSIGNED`, and `GITHUB_UNASSIGNED_EVENT` (via `notifyUnassignedRepoEvents`). `CHAT_MESSAGE` and `GITHUB_ACTIVITY` notifications, plus standalone `github_issue_url` task linking (separate from `github_pr_url`), are deferred to Phase 6.
 - **Testcontainers Docker 29+ CLI flags:** With Testcontainers `1.20.6` against Docker Engine 29+ (`minimum API version 1.40`), local runs require `-Dapi.version=1.44` (until Testcontainers `1.21+` upgrade) and `TESTCONTAINERS_RYUK_DISABLED=true` where Ryuk's socket is blocked.
-- **Bundled multi-behaviour test methods:** `AuthLifecycleIT#fullAuthLifecycleActivationSingleUseResetRevokesSessionsAndUniformErrors`, `UserSuspensionAndRoleEnforcementIT#projectCreation409CasesInviteRoleEnforcementAndImmediateSuspension`, and several Phase 2/3a/3b multi-assertion IT flows (`EmployeeLifecycleIT`, `TeamAndHierarchyIT`, `ChatReconcilerIT`, `ChatWebSocketIT`, `ChatWebSocketLimitsIT`) cover multiple transitions per method; split into focused single-behaviour test methods during Phase 6 hardening.
-- **`DEAD` / DLQ manual replay (Phase 5 debt):** Failed outbox rows past `max_attempts` land in Postgres `outbox_events` (`status = 'DEAD'`) and Redis Stream `promanage:outbox:dlq`. A PM-only retry/DLQ endpoint (`SPEC.md` §12 #13) is deferred to Phase 5; manual replay before Phase 5 requires inspecting `XRANGE promanage:outbox:dlq - +` / `SELECT * FROM outbox_events WHERE status = 'DEAD'`, resolving the underlying fault, and resetting `UPDATE outbox_events SET status = 'PENDING', attempts = 0, next_attempt_at = now(), last_error = NULL WHERE id = '<uuid>'`.
+- **Bundled multi-behaviour test methods:** `AuthLifecycleIT#fullAuthLifecycleActivationSingleUseResetRevokesSessionsAndUniformErrors`, `UserSuspensionAndRoleEnforcementIT#projectCreation409CasesInviteRoleEnforcementAndImmediateSuspension`, and several Phase 2/3a/3b multi-assertion IT flows (`EmployeeLifecycleIT`, `TeamAndHierarchyIT`, `ChatReconcilerIT`, `ChatWebSocketIT`, `ChatWebSocketLimitsIT`) cover multiple transitions per method; split into focused single-behaviour test methods during Phase 6 hardening (`TaskIT` and `AdminAuditAndOutboxDlqIT` were split in Phase 5c prep).
 - **Cold-cache `GET /api/v1/chats` unread query cost:** On Redis unread cache miss (`ChatService#listMyRooms`), unread counts issue one indexed Mongo `count` query per room whose `latestSeq > lastReadSeq` (`O(rooms)` on cold start or Redis flush); consolidate into a single batched aggregation or maintained counters in Phase 6 if room counts grow.
 - **Password-reset request timing difference:** `POST /api/v1/auth/password-reset/request` returns `202 Accepted` unconditionally, but active accounts perform a transactional `outbox_events` + `audit_logs` insert while unknown/inactive accounts return early; evaluate constant-time padding or rate limiting on reset requests during Phase 6 hardening.
 
-### Planned Sidebar Sections (Future Phases — Placeholders in Phase 1)
-- Teams, Employees (Phase 2)
-- Chats (Phase 3)
-- GitHub Activity (Phase 4 — implemented in 4b)
-- Tasks, Notifications, Settings / Audit / Jobs (Phase 5)
+### Sidebar Sections
+- All 9 sidebar destinations (`Dashboard`, `Projects`, `Teams`, `Employees`, `Chats`, `Tasks`, `GitHub Activity`, `Notifications`, `Settings`) are implemented.

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:promanage_app/core/router/app_router.dart';
 import 'package:promanage_app/core/theme/app_theme.dart';
 import 'package:promanage_app/features/chat/presentation/chat_controller.dart';
+import 'package:promanage_app/features/notifications/presentation/notification_controller.dart';
 
 class ProManageApp extends ConsumerStatefulWidget {
   const ProManageApp({super.key});
@@ -29,6 +30,7 @@ class _ProManageAppState extends ConsumerState<ProManageApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.read(chatControllerProvider.notifier).onAppResumed();
+      ref.read(notificationsControllerProvider.notifier).load();
     }
   }
 
