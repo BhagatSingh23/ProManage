@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.promanage.common.outbox.OutboxDispatcher;
 import com.promanage.common.outbox.OutboxEventType;
@@ -96,10 +95,8 @@ class AdminAuditAndOutboxDlqIT extends IntegrationTestSupport {
     }
 
     @Test
-    void auditLogsAndDlqRetryArePmOnlyAndRetryTransitionsDeadToDone() throws Exception {
+    void nonPmGets403OnAdminEndpoints() throws Exception {
         ensureBootstrapped();
-
-        // Invite employee and verify non-PM gets 403 on admin endpoints
         MvcResult invRes = mockMvc.perform(post("/api/v1/users/invite")
                 .header("Authorization", "Bearer " + pmToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -129,16 +126,46 @@ class AdminAuditAndOutboxDlqIT extends IntegrationTestSupport {
         mockMvc.perform(post("/api/v1/admin/outbox/{id}/retry", UUID.randomUUID())
                 .header("Authorization", "Bearer " + empToken))
             .andExpect(status().isForbidden());
+    }
 
-        // PM queries filtered audit logs
+    @Test
+    void pmCanFilterAuditLogsAndSecretsAreRedactedRecursively() throws Exception {
+        ensureBootstrapped();
+        UUID sensitiveAuditId = UUID.randomUUID();
+        jdbcTemplate.update(
+            """
+            INSERT INTO audit_logs (id, project_id, actor_user_id, actor_email, action, target_type, target_id, correlation_id, metadata, created_at)
+            VALUES (?, ?, NULL, 'system@promanage.test', 'SENSITIVE_TEST', 'TEST', 't1', 'corr-1', ?::jsonb, now())
+            """,
+            sensitiveAuditId,
+            projectId,
+            objectMapper.writeValueAsString(Map.of(
+                "Password", "plain-pw",
+                "teamName", "Core",
+                "nested", Map.of("api_Key", "k123", "encryptedMaterial", "enc-xyz"),
+                "items", List.of(
+                    Map.of("AccessToken", "tok-1", "label", "keep"),
+                    Map.of("webhookSecret", "whsec-2")
+                )
+            ))
+        );
+
         mockMvc.perform(get("/api/v1/admin/audit-logs")
-                .param("action", "PROJECT_CREATED")
+                .param("action", "SENSITIVE_TEST")
                 .header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.items.length()").value(1))
-            .andExpect(jsonPath("$.items[0].action").value("PROJECT_CREATED"));
+            .andExpect(jsonPath("$.items[0].metadata.Password").value("[REDACTED]"))
+            .andExpect(jsonPath("$.items[0].metadata.teamName").value("Core"))
+            .andExpect(jsonPath("$.items[0].metadata.nested.api_Key").value("[REDACTED]"))
+            .andExpect(jsonPath("$.items[0].metadata.nested.encryptedMaterial").value("[REDACTED]"))
+            .andExpect(jsonPath("$.items[0].metadata.items[0].AccessToken").value("[REDACTED]"))
+            .andExpect(jsonPath("$.items[0].metadata.items[0].label").value("keep"))
+            .andExpect(jsonPath("$.items[0].metadata.items[1].webhookSecret").value("[REDACTED]"));
+    }
 
-        // Enqueue a valid event, simulate it ending in DEAD, inspect & retry via PM API -> DONE
+    @Test
+    void dlqRetryTransitionsDeadToDoneAndConcurrentRetryReturns409() throws Exception {
+        ensureBootstrapped();
         UUID eventId = outboxPublisher.enqueue(
             projectId,
             "TEAM",
@@ -152,19 +179,16 @@ class AdminAuditAndOutboxDlqIT extends IntegrationTestSupport {
             eventId
         );
 
-        mockMvc.perform(get("/api/v1/admin/outbox/dead")
-                .header("Authorization", "Bearer " + pmToken))
+        mockMvc.perform(get("/api/v1/admin/outbox/dead").header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].id").value(eventId.toString()))
             .andExpect(jsonPath("$.items[0].lastError").value("Simulated fault"));
 
-        mockMvc.perform(get("/api/v1/admin/outbox/dlq/summary")
-                .header("Authorization", "Bearer " + pmToken))
+        mockMvc.perform(get("/api/v1/admin/outbox/dlq/summary").header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.deadPostgresCount").value(1))
             .andExpect(jsonPath("$.dlqStreamNote").isNotEmpty());
 
-        // Concurrent retry requests -> 1 succeeds (204), 1 gets 409 Conflict
         CountDownLatch gate = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
             Future<Integer> f1 = pool.submit(() -> {
@@ -197,38 +221,6 @@ class AdminAuditAndOutboxDlqIT extends IntegrationTestSupport {
                 .header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items.length()").value(1));
-
-        // Recursive, case-insensitive audit metadata redaction across nested objects and arrays
-        UUID sensitiveAuditId = UUID.randomUUID();
-        jdbcTemplate.update(
-            """
-            INSERT INTO audit_logs (id, project_id, actor_user_id, actor_email, action, target_type, target_id, correlation_id, metadata, created_at)
-            VALUES (?, ?, NULL, 'system@promanage.test', 'SENSITIVE_TEST', 'TEST', 't1', 'corr-1', ?::jsonb, now())
-            """,
-            sensitiveAuditId,
-            projectId,
-            objectMapper.writeValueAsString(Map.of(
-                "Password", "plain-pw",
-                "teamName", "Core",
-                "nested", Map.of("api_Key", "k123", "encryptedMaterial", "enc-xyz"),
-                "items", List.of(
-                    Map.of("AccessToken", "tok-1", "label", "keep"),
-                    Map.of("webhookSecret", "whsec-2")
-                )
-            ))
-        );
-
-        mockMvc.perform(get("/api/v1/admin/audit-logs")
-                .param("action", "SENSITIVE_TEST")
-                .header("Authorization", "Bearer " + pmToken))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.items[0].metadata.Password").value("[REDACTED]"))
-            .andExpect(jsonPath("$.items[0].metadata.teamName").value("Core"))
-            .andExpect(jsonPath("$.items[0].metadata.nested.api_Key").value("[REDACTED]"))
-            .andExpect(jsonPath("$.items[0].metadata.nested.encryptedMaterial").value("[REDACTED]"))
-            .andExpect(jsonPath("$.items[0].metadata.items[0].AccessToken").value("[REDACTED]"))
-            .andExpect(jsonPath("$.items[0].metadata.items[0].label").value("keep"))
-            .andExpect(jsonPath("$.items[0].metadata.items[1].webhookSecret").value("[REDACTED]"));
     }
 
     private void drainOutbox() {

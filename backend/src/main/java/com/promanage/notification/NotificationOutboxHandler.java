@@ -22,7 +22,13 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
     private static final Set<String> SUPPORTED = Set.of(
         OutboxEventType.TASK_CREATED,
         OutboxEventType.TASK_ASSIGNED,
-        OutboxEventType.TASK_STATUS_CHANGED
+        OutboxEventType.TASK_STATUS_CHANGED,
+        OutboxEventType.USER_ACTIVATION_EMAIL,
+        OutboxEventType.TEAM_MEMBER_ADDED,
+        OutboxEventType.TEAM_MEMBER_ROLE_CHANGED,
+        OutboxEventType.TEAM_MEMBER_REMOVED,
+        OutboxEventType.TEAM_MEMBER_TRANSFERRED,
+        OutboxEventType.TEAM_LEAD_CHANGED
     );
 
     private final NotificationService notificationService;
@@ -126,6 +132,93 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                         truncate("Task updated: " + title),
                         "\"" + title + "\" moved to " + status + ".",
                         linkRoute
+                    );
+                }
+            }
+            case OutboxEventType.USER_ACTIVATION_EMAIL -> {
+                UUID invitedUserId = parseUuid(payload.path("userId").asText(null));
+                if (projectId != null && invitedUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        invitedUserId,
+                        projectId,
+                        "INVITATION",
+                        "Welcome to ProManage",
+                        "Your account invitation was sent and your project workspace is ready.",
+                        "/dashboard"
+                    );
+                }
+            }
+            case OutboxEventType.TEAM_MEMBER_ADDED -> {
+                UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
+                String role = payload.path("role").asText("MEMBER");
+                if (projectId != null && memberUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        memberUserId,
+                        projectId,
+                        "TEAM_MEMBERSHIP",
+                        "Added to team",
+                        "You were added to a team as " + role + ".",
+                        teamId == null ? "/teams" : "/teams/" + teamId
+                    );
+                }
+            }
+            case OutboxEventType.TEAM_MEMBER_ROLE_CHANGED -> {
+                UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
+                String role = payload.path("role").asText("MEMBER");
+                if (projectId != null && memberUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        memberUserId,
+                        projectId,
+                        "TEAM_MEMBERSHIP",
+                        "Team role updated",
+                        "Your team role was updated to " + role + ".",
+                        teamId == null ? "/teams" : "/teams/" + teamId
+                    );
+                }
+            }
+            case OutboxEventType.TEAM_MEMBER_REMOVED -> {
+                UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
+                if (projectId != null && memberUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        memberUserId,
+                        projectId,
+                        "TEAM_MEMBERSHIP",
+                        "Removed from team",
+                        "You were removed from a team.",
+                        "/teams"
+                    );
+                }
+            }
+            case OutboxEventType.TEAM_MEMBER_TRANSFERRED -> {
+                UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
+                UUID toTeamId = parseUuid(payload.path("toTeamId").asText(null));
+                if (projectId != null && memberUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        memberUserId,
+                        projectId,
+                        "TEAM_MEMBERSHIP",
+                        "Transferred to another team",
+                        "You were transferred to a new team.",
+                        toTeamId == null ? "/teams" : "/teams/" + toTeamId
+                    );
+                }
+            }
+            case OutboxEventType.TEAM_LEAD_CHANGED -> {
+                UUID newLeadUserId = resolveUserId(parseUuid(payload.path("newLeadEmployeeId").asText(null)));
+                if (projectId != null && newLeadUserId != null) {
+                    notificationService.createIdempotent(
+                        event.id(),
+                        newLeadUserId,
+                        projectId,
+                        "LEAD_ASSIGNED",
+                        "Assigned as Team Lead",
+                        "You were assigned as the Team Lead.",
+                        teamId == null ? "/teams" : "/teams/" + teamId
                     );
                 }
             }

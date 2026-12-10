@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.promanage.common.outbox.OutboxEventHandler;
 import com.promanage.common.outbox.OutboxEventRecord;
 import com.promanage.common.outbox.OutboxEventType;
+import com.promanage.notification.NotificationService;
+import com.promanage.project.MembershipStatus;
+import com.promanage.project.ProjectMembershipRepository;
+import com.promanage.user.GlobalRole;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -27,6 +31,9 @@ public class GithubRoutingOutboxHandler implements OutboxEventHandler {
     private final GithubDeliveryRepository deliveryRepository;
     private final GithubRoutingService routingService;
     private final GithubActivityService activityService;
+    private final GithubConnectionRepository connectionRepository;
+    private final ProjectMembershipRepository projectMembershipRepository;
+    private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -34,12 +41,18 @@ public class GithubRoutingOutboxHandler implements OutboxEventHandler {
         GithubDeliveryRepository deliveryRepository,
         GithubRoutingService routingService,
         GithubActivityService activityService,
+        GithubConnectionRepository connectionRepository,
+        ProjectMembershipRepository projectMembershipRepository,
+        NotificationService notificationService,
         ObjectMapper objectMapper,
         Clock clock
     ) {
         this.deliveryRepository = deliveryRepository;
         this.routingService = routingService;
         this.activityService = activityService;
+        this.connectionRepository = connectionRepository;
+        this.projectMembershipRepository = projectMembershipRepository;
+        this.notificationService = notificationService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -99,7 +112,7 @@ public class GithubRoutingOutboxHandler implements OutboxEventHandler {
 
         GithubRoutingService.Plan routing = plan.get();
         if (routing.activeTeams().isEmpty() && routing.archivedTeams().isEmpty()) {
-            storeUnassigned(delivery, routing);
+            storeUnassigned(event.id(), delivery, routing);
             deliveryRepository.markStatus(delivery.id(), "UNASSIGNED", now);
             log.info(
                 "GitHub delivery has no matching team deliveryId={} repo={}",
@@ -115,7 +128,11 @@ public class GithubRoutingOutboxHandler implements OutboxEventHandler {
         routingService.applyRouting(delivery, routing, now);
     }
 
-    private void storeUnassigned(GithubDeliveryRepository.DeliveryRow delivery, GithubRoutingService.Plan plan) {
+    private void storeUnassigned(
+        UUID outboxEventId,
+        GithubDeliveryRepository.DeliveryRow delivery,
+        GithubRoutingService.Plan plan
+    ) {
         GithubActivityService.Actor actor = activityService
             .resolveActor(delivery.projectId(), plan.event().actorLogin())
             .orElse(null);
@@ -128,6 +145,22 @@ public class GithubRoutingOutboxHandler implements OutboxEventHandler {
             actor == null ? null : actor.employeeId(),
             actor == null ? plan.event().actorLogin() : actor.displayName()
         ));
+        boolean shouldNotifyPm = connectionRepository.findById(delivery.connectionId())
+            .map(GithubConnectionEntity::isNotifyUnassignedRepoEvents)
+            .orElse(false);
+        if (shouldNotifyPm) {
+            projectMembershipRepository
+                .findByProjectIdAndRoleAndStatus(delivery.projectId(), GlobalRole.PM, MembershipStatus.ACTIVE)
+                .ifPresent(pm -> notificationService.createIdempotent(
+                    outboxEventId,
+                    pm.getUserId(),
+                    delivery.projectId(),
+                    "GITHUB_UNASSIGNED_EVENT",
+                    "Unassigned GitHub event: " + delivery.repoFullName(),
+                    "Received " + delivery.eventType() + " on unmapped repository " + delivery.repoFullName() + ".",
+                    "/github"
+                ));
+        }
     }
 
     private void storeArchivedSkip(
