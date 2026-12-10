@@ -13,6 +13,7 @@ import 'package:promanage_app/features/chat/presentation/chats_screen.dart';
 import 'package:promanage_app/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:promanage_app/features/employees/presentation/employee_detail_screen.dart';
 import 'package:promanage_app/features/employees/presentation/employees_screen.dart';
+import 'package:promanage_app/features/github/presentation/github_screen.dart';
 import 'package:promanage_app/features/placeholders/presentation/coming_soon_screen.dart';
 import 'package:promanage_app/features/projects/presentation/projects_screen.dart';
 import 'package:promanage_app/features/teams/presentation/hierarchy_screen.dart';
@@ -129,13 +130,7 @@ GoRouter createAppRouter(Ref ref, {String initialLocation = '/dashboard'}) {
           ),
           GoRoute(
             path: '/github',
-            builder: (_, _) => const ComingSoonScreen(
-              title: 'GitHub Activity',
-              phaseLabel: 'Phase 4',
-              description:
-                  'Repository mappings, webhook routing, and normalized GitHub feeds arrive in Phase 4.',
-              icon: Icons.code,
-            ),
+            builder: (_, _) => const GithubScreen(),
           ),
           GoRoute(
             path: '/notifications',

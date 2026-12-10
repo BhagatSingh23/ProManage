@@ -345,7 +345,7 @@ void main() {
         '/employees': 'Add Employee',
         '/tasks': 'Coming in Phase 5',
         '/chats': 'Chats',
-        '/github': 'Coming in Phase 4',
+        '/github': 'GitHub Activity',
         '/notifications': 'Coming in Phase 5',
         '/settings': 'Coming in Phase 5',
         '/dashboard': 'Welcome, Lead PM',

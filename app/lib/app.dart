@@ -2,12 +2,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:promanage_app/core/router/app_router.dart';
 import 'package:promanage_app/core/theme/app_theme.dart';
+import 'package:promanage_app/features/chat/presentation/chat_controller.dart';
 
-class ProManageApp extends ConsumerWidget {
+class ProManageApp extends ConsumerStatefulWidget {
   const ProManageApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProManageApp> createState() => _ProManageAppState();
+}
+
+class _ProManageAppState extends ConsumerState<ProManageApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(chatControllerProvider.notifier).onAppResumed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
 
