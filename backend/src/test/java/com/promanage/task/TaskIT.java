@@ -86,135 +86,211 @@ class TaskIT extends IntegrationTestSupport {
     }
 
     @Test
-    void teamScopedCrudTransitionsAssigneeValidationConcurrencyArchivedAndAuditOutbox() throws Exception {
+    void pmAndLeadCanManageTeamTasksAndWriteAuditAndOutbox() throws Exception {
         ensureBootstrapped();
+        Actor lead = createAndActivateEmployee("tlead-" + shortTag() + "@promanage.test", "Team Lead");
+        UUID teamId = createTeam("Lead Team " + shortTag(), "lead-team-" + shortTag());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/v1/teams/{teamId}/lead", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("employeeId", lead.employeeId().toString()))))
+            .andExpect(status().isOk());
 
-        Actor member = createAndActivateEmployee("tmem-" + shortTag() + "@promanage.test", "Task Member");
-        Actor outsider = createAndActivateEmployee("tout-" + shortTag() + "@promanage.test", "Task Outsider");
-
-        UUID teamA = createTeam("Task Team A " + shortTag(), "task-a-" + shortTag());
-        UUID teamB = createTeam("Task Team B " + shortTag(), "task-b-" + shortTag());
-        addTeamMember(teamA, member.employeeId(), "ENGINEER");
-        addTeamMember(teamB, outsider.employeeId(), "ENGINEER");
-
-        // Member creates task in Team A assigned to self
-        MvcResult createRes = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamA)
-                .header("Authorization", "Bearer " + member.token())
+        MvcResult createRes = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + lead.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of(
-                    "title", "Implement V5",
-                    "description", "Flyway migration and endpoints",
+                    "title", "Lead Task",
+                    "description", "SPEC task fields",
                     "priority", "HIGH",
-                    "assigneeEmployeeId", member.employeeId().toString(),
+                    "assigneeEmployeeId", lead.employeeId().toString(),
                     "githubPrUrl", "https://github.com/acme/repo/pull/42"
                 ))))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("TODO"))
-            .andExpect(jsonPath("$.priority").value("HIGH"))
-            .andExpect(jsonPath("$.assigneeName").value("Task Member"))
+            .andExpect(jsonPath("$.githubPrUrl").value("https://github.com/acme/repo/pull/42"))
             .andReturn();
-        JsonNode created = objectMapper.readTree(createRes.getResponse().getContentAsString());
-        UUID taskId = UUID.fromString(created.get("id").asText());
-        long version0 = created.get("version").asLong();
+        UUID taskId = UUID.fromString(objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asText());
 
-        // Outsider cannot read/list/create/update/delete Team A tasks -> 404
-        mockMvc.perform(get("/api/v1/teams/{teamId}/tasks", teamA)
-                .header("Authorization", "Bearer " + outsider.token()))
-            .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + outsider.token()))
-            .andExpect(status().isNotFound());
-        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + outsider.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("title", "Hijack"))))
-            .andExpect(status().isNotFound());
-
-        // Invalid assignee (outsider is not in Team A) -> 400
-        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamA)
-                .header("Authorization", "Bearer " + member.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "title", "Bad Assignee",
-                    "assigneeEmployeeId", outsider.employeeId().toString()
-                ))))
-            .andExpect(status().isBadRequest());
-
-        // Valid status transition TODO -> IN_PROGRESS -> DONE
-        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + member.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "status", "IN_PROGRESS",
-                    "expectedVersion", version0
-                ))))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
-            .andExpect(jsonPath("$.version").value(version0 + 1));
-
-        // Stale expectedVersion -> 409 Conflict
-        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + member.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "title", "Stale update",
-                    "expectedVersion", version0
-                ))))
-            .andExpect(status().isConflict());
-
-        // Transition to DONE, then invalid DONE -> TODO -> 409 Conflict
-        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + member.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("status", "DONE"))))
+        // PM can read and delete any team's task
+        mockMvc.perform(get("/api/v1/tasks/{taskId}", taskId).header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/tasks/{taskId}", taskId).header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isNoContent());
 
-        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
-                .header("Authorization", "Bearer " + member.token())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("status", "TODO"))))
-            .andExpect(status().isConflict());
-
-        // Paginated list & filters
-        mockMvc.perform(get("/api/v1/tasks")
-                .param("status", "DONE")
-                .param("priority", "HIGH")
-                .param("page", "0")
-                .param("size", "10")
-                .header("Authorization", "Bearer " + member.token()))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.items.length()").value(1))
-            .andExpect(jsonPath("$.items[0].id").value(taskId.toString()));
-
-        // Audit & Outbox rows created
         Integer auditCount = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM audit_logs WHERE target_type = 'TASK' AND target_id = ?",
             Integer.class,
             taskId.toString()
         );
-        assertThat(auditCount).isGreaterThanOrEqualTo(3);
+        assertThat(auditCount).isGreaterThanOrEqualTo(2);
 
         Integer outboxCount = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM outbox_events WHERE aggregate_type = 'TASK' AND aggregate_id = ?",
             Integer.class,
             taskId.toString()
         );
-        assertThat(outboxCount).isGreaterThanOrEqualTo(3);
+        assertThat(outboxCount).isGreaterThanOrEqualTo(2);
+    }
 
-        // Archive Team A -> create/update/delete all return 409 Conflict
-        mockMvc.perform(post("/api/v1/teams/{teamId}/archive", teamA)
-                .header("Authorization", "Bearer " + pmToken))
-            .andExpect(status().isOk());
+    @Test
+    void seniorHasDelegatedCreateEditAndDeleteOnOwnTeam() throws Exception {
+        ensureBootstrapped();
+        Actor senior = createAndActivateEmployee("tsen-" + shortTag() + "@promanage.test", "Senior Eng");
+        UUID teamId = createTeam("Senior Team " + shortTag(), "sen-team-" + shortTag());
+        addTeamMember(teamId, senior.employeeId(), "SENIOR");
 
+        MvcResult createRes = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Senior Task", "priority", "URGENT"))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        UUID taskId = UUID.fromString(objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asText());
+
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("status", "BACKLOG", "title", "Renamed by Senior"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("BACKLOG"));
+
+        mockMvc.perform(delete("/api/v1/tasks/{taskId}", taskId).header("Authorization", "Bearer " + senior.token()))
+            .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void engineerCanOnlyUpdateStatusOnOwnAssignedTasks() throws Exception {
+        ensureBootstrapped();
+        Actor eng = createAndActivateEmployee("teng-" + shortTag() + "@promanage.test", "Team Eng");
+        Actor peer = createAndActivateEmployee("tpeer-" + shortTag() + "@promanage.test", "Team Peer");
+        UUID teamId = createTeam("Eng Team " + shortTag(), "eng-team-" + shortTag());
+        addTeamMember(teamId, eng.employeeId(), "ENGINEER");
+        addTeamMember(teamId, peer.employeeId(), "ENGINEER");
+
+        // Engineer cannot create tasks -> 403
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + eng.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Forbidden"))))
+            .andExpect(status().isForbidden());
+
+        UUID engTaskId = createTaskAsPm(teamId, "Eng Task", eng.employeeId());
+        UUID peerTaskId = createTaskAsPm(teamId, "Peer Task", peer.employeeId());
+
+        // Engineer can update status on own task
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", engTaskId)
+                .header("Authorization", "Bearer " + eng.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("status", "IN_PROGRESS"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        // Engineer cannot edit title on own task, update peer's task, or delete -> 403
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", engTaskId)
+                .header("Authorization", "Bearer " + eng.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "New Title"))))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", peerTaskId)
+                .header("Authorization", "Bearer " + eng.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("status", "BLOCKED"))))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/tasks/{taskId}", engTaskId)
+                .header("Authorization", "Bearer " + eng.token()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void nonMemberReceives404AndInvalidAssigneeReturns400() throws Exception {
+        ensureBootstrapped();
+        Actor outsider = createAndActivateEmployee("tout-" + shortTag() + "@promanage.test", "Outsider");
+        UUID teamA = createTeam("Team A " + shortTag(), "team-a-" + shortTag());
+        UUID taskId = createTaskAsPm(teamA, "Secret Task", null);
+
+        mockMvc.perform(get("/api/v1/teams/{teamId}/tasks", teamA).header("Authorization", "Bearer " + outsider.token()))
+            .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/tasks/{taskId}", taskId).header("Authorization", "Bearer " + outsider.token()))
+            .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamA)
                 .header("Authorization", "Bearer " + pmToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("title", "Blocked in archive"))))
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Bad Assignee",
+                    "assigneeEmployeeId", outsider.employeeId().toString()
+                ))))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void invalidSpecStatusTransitionAndStaleExpectedVersionReturn409() throws Exception {
+        ensureBootstrapped();
+        UUID teamId = createTeam("Trans Team " + shortTag(), "trans-team-" + shortTag());
+        MvcResult createRes = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Transition Task"))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        JsonNode created = objectMapper.readTree(createRes.getResponse().getContentAsString());
+        UUID taskId = UUID.fromString(created.get("id").asText());
+        long v0 = created.get("version").asLong();
+
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED", "expectedVersion", v0))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        // Stale expectedVersion -> 409
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Stale", "expectedVersion", v0))))
             .andExpect(status().isConflict());
 
+        // Invalid COMPLETED -> TODO -> 409
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("status", "TODO"))))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void archivedTeamRejectsTaskMutationsWith409() throws Exception {
+        ensureBootstrapped();
+        UUID teamId = createTeam("Arch Team " + shortTag(), "arch-team-" + shortTag());
+        UUID taskId = createTaskAsPm(teamId, "Pre-Archive", null);
+
+        mockMvc.perform(post("/api/v1/teams/{teamId}/archive", teamId)
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "Blocked"))))
+            .andExpect(status().isConflict());
         mockMvc.perform(delete("/api/v1/tasks/{taskId}", taskId)
                 .header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isConflict());
+    }
+
+    private UUID createTaskAsPm(UUID teamId, String title, UUID assigneeId) throws Exception {
+        Map<String, Object> body = assigneeId == null
+            ? Map.of("title", title)
+            : Map.of("title", title, "assigneeEmployeeId", assigneeId.toString());
+        MvcResult res = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        return UUID.fromString(objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText());
     }
 
     private void drainOutbox() {

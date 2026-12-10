@@ -170,4 +170,43 @@ class MigrationAndSecurityRolesIT extends IntegrationTestSupport {
         mockMvc.perform(get("/v3/api-docs"))
             .andExpect(status().isNotFound());
     }
+
+    @Test
+    void v7MigrationConvertsDoneTasksToCompleted() throws Exception {
+        String v7DbUrl = createFreshDatabase("v7mig");
+        org.flywaydb.core.Flyway.configure()
+            .dataSource(v7DbUrl, MIGRATOR_USER, MIGRATOR_PASSWORD)
+            .locations("classpath:db/migration")
+            .target("6")
+            .load()
+            .migrate();
+
+        UUID taskId = UUID.randomUUID();
+        try (Connection conn = DriverManager.getConnection(v7DbUrl, MIGRATOR_USER, MIGRATOR_PASSWORD);
+             Statement st = conn.createStatement()) {
+            UUID userId = UUID.randomUUID();
+            UUID projectId = UUID.randomUUID();
+            UUID teamId = UUID.randomUUID();
+            st.executeUpdate("INSERT INTO users (id, email, global_role, status) VALUES ('" + userId + "', 'v7@promanage.test', 'PM', 'ACTIVE')");
+            st.executeUpdate("INSERT INTO projects (id, name, slug, created_by_user_id) VALUES ('" + projectId + "', 'V7 Proj', 'v7-proj', '" + userId + "')");
+            st.executeUpdate("INSERT INTO teams (id, project_id, name, slug, created_by_user_id) VALUES ('" + teamId + "', '" + projectId + "', 'V7 Team', 'v7-team', '" + userId + "')");
+            st.executeUpdate("INSERT INTO tasks (id, project_id, team_id, title, status, priority, created_by_user_id) VALUES ('" + taskId + "', '" + projectId + "', '" + teamId + "', 'Legacy Done', 'DONE', 'MEDIUM', '" + userId + "')");
+        }
+
+        org.flywaydb.core.Flyway.configure()
+            .dataSource(v7DbUrl, MIGRATOR_USER, MIGRATOR_PASSWORD)
+            .locations("classpath:db/migration")
+            .target("7")
+            .load()
+            .migrate();
+
+        try (Connection conn = DriverManager.getConnection(v7DbUrl, MIGRATOR_USER, MIGRATOR_PASSWORD);
+             Statement st = conn.createStatement();
+             var rs = st.executeQuery("SELECT status FROM tasks WHERE id = '" + taskId + "'")) {
+            assertThat(rs.next()).isTrue();
+            assertThat(rs.getString("status")).isEqualTo("COMPLETED");
+            assertThatThrownBy(() -> st.executeUpdate("UPDATE tasks SET status = 'DONE' WHERE id = '" + taskId + "'"))
+                .isInstanceOf(SQLException.class);
+        }
+    }
 }

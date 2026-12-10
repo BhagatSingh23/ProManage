@@ -13,6 +13,7 @@ import com.promanage.team.TeamMembershipEntity;
 import com.promanage.team.TeamMembershipRepository;
 import com.promanage.team.TeamMembershipStatus;
 import com.promanage.team.TeamRepository;
+import com.promanage.team.TeamRole;
 import com.promanage.team.TeamStatus;
 import com.promanage.user.EmployeeEntity;
 import com.promanage.user.EmployeeRepository;
@@ -123,6 +124,7 @@ public class TaskService {
         String ipAddress
     ) {
         TeamEntity team = requireAccessibleTeam(actor, teamId);
+        requireCreateOrDeletePermission(actor, teamId);
         if (team.getStatus() == TeamStatus.ARCHIVED) {
             throw new ApiException(HttpStatus.CONFLICT, "about:blank", "Team Archived", "Cannot create tasks in an archived team.");
         }
@@ -190,6 +192,7 @@ public class TaskService {
         TaskEntity task = taskRepository.findById(taskId)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "about:blank", "Not Found", "Task not found."));
         TeamEntity team = requireAccessibleTeam(actor, task.getTeamId());
+        requireUpdatePermission(actor, task, req);
         if (team.getStatus() == TeamStatus.ARCHIVED) {
             throw new ApiException(HttpStatus.CONFLICT, "about:blank", "Team Archived", "Cannot modify tasks in an archived team.");
         }
@@ -286,6 +289,7 @@ public class TaskService {
         TaskEntity task = taskRepository.findById(taskId)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "about:blank", "Not Found", "Task not found."));
         TeamEntity team = requireAccessibleTeam(actor, task.getTeamId());
+        requireCreateOrDeletePermission(actor, task.getTeamId());
         if (team.getStatus() == TeamStatus.ARCHIVED) {
             throw new ApiException(HttpStatus.CONFLICT, "about:blank", "Team Archived", "Cannot delete tasks in an archived team.");
         }
@@ -318,6 +322,68 @@ public class TaskService {
             throw new ApiException(HttpStatus.NOT_FOUND, "about:blank", "Not Found", "Team not found.");
         }
         return team;
+    }
+
+    private void requireCreateOrDeletePermission(AuthenticatedUser actor, UUID teamId) {
+        if (actor.globalRole() == GlobalRole.PM) {
+            return;
+        }
+        TeamMembershipEntity membership = requireActiveMembership(actor, teamId);
+        if (membership.getRole() == TeamRole.ENGINEER) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "about:blank",
+                "Forbidden",
+                "Engineers cannot create or delete tasks."
+            );
+        }
+    }
+
+    private void requireUpdatePermission(
+        AuthenticatedUser actor,
+        TaskEntity task,
+        TaskDtos.UpdateTaskRequest req
+    ) {
+        if (actor.globalRole() == GlobalRole.PM) {
+            return;
+        }
+        TeamMembershipEntity membership = requireActiveMembership(actor, task.getTeamId());
+        if (membership.getRole() != TeamRole.ENGINEER) {
+            return;
+        }
+        if (!Objects.equals(task.getAssigneeEmployeeId(), membership.getEmployeeId())) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "about:blank",
+                "Forbidden",
+                "Engineers can only update status on tasks assigned to themselves."
+            );
+        }
+        boolean editsOtherFields = req.title() != null
+            || req.description() != null
+            || req.priority() != null
+            || req.assigneeEmployeeId() != null
+            || Boolean.TRUE.equals(req.clearAssignee())
+            || req.githubPrUrl() != null
+            || Boolean.TRUE.equals(req.clearGithubPrUrl())
+            || req.dueDate() != null
+            || Boolean.TRUE.equals(req.clearDueDate());
+        if (editsOtherFields) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "about:blank",
+                "Forbidden",
+                "Engineers can only update task status."
+            );
+        }
+    }
+
+    private TeamMembershipEntity requireActiveMembership(AuthenticatedUser actor, UUID teamId) {
+        EmployeeEntity emp = employeeRepository.findByUserId(actor.userId())
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "about:blank", "Not Found", "Team not found."));
+        return membershipRepository
+            .findByTeamIdAndEmployeeIdAndStatus(teamId, emp.getId(), TeamMembershipStatus.ACTIVE)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "about:blank", "Not Found", "Team not found."));
     }
 
     private Set<UUID> resolveAccessibleTeamIds(AuthenticatedUser actor) {
