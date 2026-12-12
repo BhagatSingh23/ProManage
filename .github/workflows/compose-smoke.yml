@@ -1,0 +1,126 @@
+name: Compose Smoke Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose-smoke:
+    name: Fresh-Volume Docker Compose E2E Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Start fresh Docker Compose stack
+        working-directory: deploy
+        run: |
+          docker compose down -v || true
+          docker compose up -d --build --wait
+          docker compose ps
+
+      - name: Run live WebSocket, restart catch-up, and task/notification smoke checks
+        working-directory: deploy
+        run: |
+          python3 scripts/verify-live-ws.py
+          python3 - <<'PY'
+          import json, time, urllib.request, urllib.error
+
+          def req(method, url, body=None, token=None):
+              data = json.dumps(body).encode() if body is not None else None
+              headers = {"Content-Type": "application/json"} if body is not None else {}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              r = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(r) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, (json.loads(raw) if raw else None)
+              except urllib.error.HTTPError as e:
+                  raw = e.read().decode()
+                  return e.code, (json.loads(raw) if raw else None)
+
+          st, pm_login = req("POST", "http://127.0.0.1:8080/api/v1/auth/login",
+                             {"email": "pm@promanage.local", "password": "PmComposePass123!"})
+          assert st == 200, (st, pm_login)
+          pm_jwt = pm_login["accessToken"]
+
+          st, emp_login = req("POST", "http://127.0.0.1:8080/api/v1/auth/login",
+                              {"email": "wse1@promanage.local", "password": "EmpComposePass123!"})
+          assert st == 200, (st, emp_login)
+          emp_jwt = emp_login["accessToken"]
+
+          st, teams = req("GET", "http://127.0.0.1:8080/api/v1/teams", token=pm_jwt)
+          assert st == 200, (st, teams)
+          ws_team = next(t for t in teams["items"] if t["name"] == "WsLiveTeam")
+
+          st, detail = req("GET", f"http://127.0.0.1:8080/api/v1/teams/{ws_team['id']}", token=pm_jwt)
+          assert st == 200, (st, detail)
+          wse1_emp = next(m["employeeId"] for m in detail["members"] if m["email"] == "wse1@promanage.local")
+
+          st, task = req("POST", f"http://127.0.0.1:8080/api/v1/teams/{ws_team['id']}/tasks",
+                         {"title": "Smoke Task", "priority": "HIGH", "assigneeEmployeeId": wse1_emp},
+                         token=pm_jwt)
+          assert st == 201, (st, task)
+
+          found = False
+          for _ in range(20):
+              st, notifs = req("GET", "http://127.0.0.1:8080/api/v1/notifications", token=emp_jwt)
+              if st == 200 and any(n["kind"] == "TASK_ASSIGNED" for n in notifs.get("items", [])):
+                  found = True
+                  break
+              time.sleep(0.5)
+          assert found, "Expected TASK_ASSIGNED notification for wse1"
+
+          bad_req = urllib.request.Request(
+              "http://127.0.0.1:8080/api/v1/github/webhooks/83a293c3-a363-4bd3-9589-569666b91b18",
+              data=b'{"ref":"refs/heads/main"}',
+              headers={
+                  "Content-Type": "application/json",
+                  "X-GitHub-Event": "push",
+                  "X-GitHub-Delivery": "smoke-bad-sig-1",
+                  "X-Hub-Signature-256": "sha256=" + "0" * 64,
+              },
+              method="POST",
+          )
+          try:
+              urllib.request.urlopen(bad_req)
+              raise AssertionError("Expected 401 for bad webhook signature")
+          except urllib.error.HTTPError as e:
+              assert e.code == 401, e.code
+          print("=== COMPOSE_SMOKE_ROUNDTRIP_PASSED ===")
+          PY
+
+      - name: Capture Compose logs on failure
+        if: failure()
+        working-directory: deploy
+        run: docker compose logs --no-color > compose-logs.txt || true
+
+      - name: Upload Compose logs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: compose-smoke-logs
+          path: deploy/compose-logs.txt
+          if-no-files-found: ignore
+
+      - name: Tear down Compose stack and volumes
+        if: always()
+        working-directory: deploy
+        run: docker compose down -v

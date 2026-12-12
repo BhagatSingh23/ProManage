@@ -191,16 +191,30 @@ def main():
 
     http_req("POST", f"http://localhost:8080/api/v1/chats/{room_id}/messages", {"body": "Missed before restart"}, pm_jwt)
     subprocess.run(["docker", "compose", "restart", "backend"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(45):
+
+    # Wait for two consecutive readiness checks: one UP response can come from the
+    # old process during a graceful shutdown.
+    consecutive_up = 0
+    for _ in range(90):
         try:
             st, r = http_req("GET", "http://localhost:8080/actuator/health/readiness", token=pm_jwt)
-            if st == 200 and r and r.get("status") == "UP":
+            consecutive_up = consecutive_up + 1 if (st == 200 and r and r.get("status") == "UP") else 0
+            if consecutive_up >= 2:
                 break
         except (urllib.error.URLError, http.client.HTTPException, OSError):
-            pass
+            consecutive_up = 0
         time.sleep(1.0)
+    assert consecutive_up >= 2, "backend did not become ready after restart"
 
-    http_req("POST", f"http://localhost:8080/api/v1/chats/{room_id}/messages", {"body": "Missed after restart"}, pm_jwt)
+    # The first POST can still race a closing connector; retry the transport error only.
+    for attempt in range(30):
+        try:
+            http_req("POST", f"http://localhost:8080/api/v1/chats/{room_id}/messages", {"body": "Missed after restart"}, pm_jwt)
+            break
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
+            if attempt == 29:
+                raise
+            time.sleep(1.0)
 
     _, t_e1_new = http_req("POST", "http://localhost:8080/api/v1/ws/ticket", token=e1_jwt)
     ws1_re = PyWs()
