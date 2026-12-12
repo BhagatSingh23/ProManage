@@ -223,6 +223,36 @@ class AdminAuditAndOutboxDlqIT extends IntegrationTestSupport {
             .andExpect(jsonPath("$.items.length()").value(1));
     }
 
+    @Test
+    void auditLogsFilterByActorEmailAndTargetId() throws Exception {
+        ensureBootstrapped();
+        String targetA = UUID.randomUUID().toString();
+        String targetB = UUID.randomUUID().toString();
+        jdbcTemplate.update(
+            """
+            INSERT INTO audit_logs (id, project_id, actor_user_id, actor_email, action, target_type, target_id, metadata)
+            VALUES (?::uuid, NULL, NULL, 'alice.filter@promanage.test', 'FILTER_TEST', 'TASK', ?, '{}'::jsonb),
+                   (?::uuid, NULL, NULL, 'bob.other@promanage.test', 'FILTER_TEST', 'TASK', ?, '{}'::jsonb)
+            """,
+            UUID.randomUUID().toString(), targetA,
+            UUID.randomUUID().toString(), targetB
+        );
+
+        mockMvc.perform(get("/api/v1/admin/audit-logs")
+                .param("actorEmail", "ALICE.FILTER")
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].targetId").value(targetA));
+
+        mockMvc.perform(get("/api/v1/admin/audit-logs")
+                .param("targetId", targetB)
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].actorEmail").value("bob.other@promanage.test"));
+    }
+
     private void drainOutbox() {
         for (int i = 0; i < 20; i++) {
             int dispatched = outboxDispatcher.dispatchBatch();

@@ -4,6 +4,7 @@ import com.promanage.auth.AuthenticatedUser;
 import com.promanage.project.ProjectDtos.CreateProjectRequest;
 import com.promanage.project.ProjectDtos.ProjectResponse;
 import com.promanage.project.ProjectDtos.TransferPmRequest;
+import com.promanage.project.ProjectDtos.UpdateProjectRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,6 +44,16 @@ public class ProjectController {
     @GetMapping("/current")
     public ProjectResponse getCurrentProject(@AuthenticationPrincipal AuthenticatedUser actor) {
         return projectService.getCurrentProject(actor);
+    }
+
+    @PatchMapping("/current")
+    @PreAuthorize("hasRole('PM')")
+    public ProjectResponse updateCurrentProject(
+        @AuthenticationPrincipal AuthenticatedUser actor,
+        @Valid @RequestBody UpdateProjectRequest req,
+        HttpServletRequest http
+    ) {
+        return projectService.updateCurrentProject(actor, req, resolveClientIp(http));
     }
 
     @PostMapping("/current/transfer-pm")

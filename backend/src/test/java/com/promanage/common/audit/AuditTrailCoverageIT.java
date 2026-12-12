@@ -124,6 +124,15 @@ class AuditTrailCoverageIT extends IntegrationTestSupport {
                 ))))
             .andExpect(status().isCreated());
 
+        mockMvc.perform(patch("/api/v1/projects/current")
+                .header("Authorization", "Bearer " + pmAccess)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "name", "Audit Project Renamed",
+                    "description", "Audited settings change"
+                ))))
+            .andExpect(status().isOk());
+
         // Create uninvited employee -> invite -> activate -> update -> suspend -> reactivate
         MvcResult empCreate = mockMvc.perform(post("/api/v1/employees")
                 .header("Authorization", "Bearer " + pmAccess)
@@ -286,6 +295,7 @@ class AuditTrailCoverageIT extends IntegrationTestSupport {
         "REFRESH_TOKEN_REUSE_DETECTED",
         "USER_LOGOUT",
         "PROJECT_CREATED",
+        "PROJECT_UPDATED",
         "TEAM_CREATED",
         "EMPLOYEE_CREATED",
         "EMPLOYEE_INVITED",

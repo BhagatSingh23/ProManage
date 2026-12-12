@@ -1,0 +1,29 @@
+# Sample Caddy configuration: TLS termination, HSTS and proxy to the backend.
+# Copy to /etc/caddy/Caddyfile, replace the host name, then reload Caddy.
+#
+# Ports 80 and 443 must be open. Caddy obtains and renews the certificate
+# automatically.
+
+api.promanage.example {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# WebSocket upgrade for /ws/chat and all REST traffic.
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+}
+
+# Attachment downloads come from MinIO's presigned URLs. Publish MinIO through
+# this host or point MINIO_PRESIGN_ENDPOINT at a host that reaches it.
+files.promanage.example {
+	reverse_proxy 127.0.0.1:9000
+}

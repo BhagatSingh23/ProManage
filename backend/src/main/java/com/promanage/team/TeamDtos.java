@@ -81,6 +81,7 @@ public final class TeamDtos {
         String description,
         TeamStatus status,
         TeamMemberResponse lead,
+        TeamRole myRole,
         int memberCount,
         Instant createdAt,
         Instant archivedAt

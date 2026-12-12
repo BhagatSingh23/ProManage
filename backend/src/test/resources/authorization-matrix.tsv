@@ -1,0 +1,99 @@
+# Explicit authorization expectations for every REST endpoint.
+#
+# Columns: METHOD <TAB> path-pattern <TAB> class
+#
+# class meanings:
+#   PUBLIC         no authentication is required (anonymous must not be 403)
+#   AUTHENTICATED  any signed-in user; the service enforces resource scoping
+#   LEADERSHIP     PM or team lead only (engineer gets 403)
+#   PM             project manager only (engineer gets 403)
+#
+# AuthorizationMatrixIT fails when a registered endpoint is missing here, or
+# when a row here is no longer registered. Adding an endpoint therefore forces
+# a deliberate authorization decision.
+
+POST	/api/v1/auth/login	PUBLIC
+POST	/api/v1/auth/refresh	PUBLIC
+POST	/api/v1/auth/logout	AUTHENTICATED
+POST	/api/v1/auth/logout-all	AUTHENTICATED
+POST	/api/v1/auth/change-password	AUTHENTICATED
+POST	/api/v1/auth/activate	PUBLIC
+POST	/api/v1/auth/password-reset/request	PUBLIC
+POST	/api/v1/auth/password-reset/confirm	PUBLIC
+GET	/api/v1/auth/me	AUTHENTICATED
+
+POST	/api/v1/projects	PM
+GET	/api/v1/projects/current	AUTHENTICATED
+PATCH	/api/v1/projects/current	PM
+POST	/api/v1/projects/current/transfer-pm	PM
+GET	/api/v1/projects/{projectId}	AUTHENTICATED
+
+GET	/api/v1/employees	PM
+GET	/api/v1/employees/me	AUTHENTICATED
+GET	/api/v1/employees/{employeeId}	AUTHENTICATED
+POST	/api/v1/employees	PM
+PATCH	/api/v1/employees/{employeeId}	PM
+POST	/api/v1/employees/{employeeId}/invite	PM
+POST	/api/v1/employees/{employeeId}/leave	PM
+
+POST	/api/v1/users/invite	PM
+POST	/api/v1/users/{userId}/suspend	PM
+POST	/api/v1/users/{userId}/reactivate	PM
+
+GET	/api/v1/teams	AUTHENTICATED
+GET	/api/v1/teams/{teamId}	AUTHENTICATED
+POST	/api/v1/teams	PM
+PATCH	/api/v1/teams/{teamId}	PM
+POST	/api/v1/teams/{teamId}/archive	PM
+POST	/api/v1/teams/{teamId}/members	AUTHENTICATED
+PATCH	/api/v1/teams/{teamId}/members/{employeeId}	AUTHENTICATED
+DELETE	/api/v1/teams/{teamId}/members/{employeeId}	AUTHENTICATED
+PUT	/api/v1/teams/{teamId}/lead	PM
+POST	/api/v1/teams/transfer-member	PM
+GET	/api/v1/hierarchy	AUTHENTICATED
+
+GET	/api/v1/tasks	AUTHENTICATED
+GET	/api/v1/teams/{teamId}/tasks	AUTHENTICATED
+POST	/api/v1/teams/{teamId}/tasks	AUTHENTICATED
+GET	/api/v1/tasks/{taskId}	AUTHENTICATED
+PATCH	/api/v1/tasks/{taskId}	AUTHENTICATED
+DELETE	/api/v1/tasks/{taskId}	AUTHENTICATED
+
+GET	/api/v1/chats	AUTHENTICATED
+GET	/api/v1/chats/{roomId}	AUTHENTICATED
+GET	/api/v1/chats/{roomId}/messages	AUTHENTICATED
+POST	/api/v1/chats/{roomId}/messages	AUTHENTICATED
+POST	/api/v1/chats/{roomId}/read	AUTHENTICATED
+PATCH	/api/v1/chats/{roomId}/messages/{messageId}	AUTHENTICATED
+DELETE	/api/v1/chats/{roomId}/messages/{messageId}	AUTHENTICATED
+GET	/api/v1/chats/{roomId}/messages/search	AUTHENTICATED
+POST	/api/v1/chats/{roomId}/attachments/presign	AUTHENTICATED
+POST	/api/v1/ws/ticket	AUTHENTICATED
+
+GET	/api/v1/notifications	AUTHENTICATED
+GET	/api/v1/notifications/unread-count	AUTHENTICATED
+PUT	/api/v1/notifications/{notificationId}/read	AUTHENTICATED
+PUT	/api/v1/notifications/read-all	AUTHENTICATED
+
+GET	/api/v1/dashboard/summary	LEADERSHIP
+
+GET	/api/v1/admin/audit-logs	PM
+GET	/api/v1/admin/outbox/dead	PM
+GET	/api/v1/admin/outbox/dlq/summary	PM
+POST	/api/v1/admin/outbox/{eventId}/retry	PM
+
+POST	/api/v1/github/webhooks/{connectionId}	PUBLIC
+
+GET	/api/v1/github/feed	AUTHENTICATED
+
+POST	/api/v1/github/connections	PM
+GET	/api/v1/github/connections	PM
+PATCH	/api/v1/github/connections/{connectionId}	PM
+DELETE	/api/v1/github/connections/{connectionId}	PM
+POST	/api/v1/github/connections/{connectionId}/rotate-secret	PM
+POST	/api/v1/github/connections/{connectionId}/repositories	PM
+GET	/api/v1/github/connections/{connectionId}/repositories	PM
+DELETE	/api/v1/github/repositories/{repositoryId}	PM
+GET	/api/v1/github/repositories/{repositoryId}/mappings	PM
+PUT	/api/v1/github/repositories/{repositoryId}/mappings/{teamId}	PM
+DELETE	/api/v1/github/repositories/{repositoryId}/mappings/{teamId}	PM

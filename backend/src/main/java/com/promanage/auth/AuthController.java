@@ -3,6 +3,7 @@ package com.promanage.auth;
 import com.promanage.auth.AuthDtos.ActivateRequest;
 import com.promanage.auth.AuthDtos.ActivationResponse;
 import com.promanage.auth.AuthDtos.AuthResponse;
+import com.promanage.auth.AuthDtos.ChangePasswordRequest;
 import com.promanage.auth.AuthDtos.LoginRequest;
 import com.promanage.auth.AuthDtos.LogoutRequest;
 import com.promanage.auth.AuthDtos.MessageResponse;
@@ -10,6 +11,7 @@ import com.promanage.auth.AuthDtos.PasswordResetConfirmRequest;
 import com.promanage.auth.AuthDtos.PasswordResetRequest;
 import com.promanage.auth.AuthDtos.RefreshRequest;
 import com.promanage.auth.AuthDtos.UserSummary;
+import com.promanage.common.web.ApiRateLimiter;
 import com.promanage.common.web.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -28,10 +30,16 @@ public class AuthController {
 
     private final AuthService authService;
     private final ClientIpResolver clientIpResolver;
+    private final ApiRateLimiter apiRateLimiter;
 
-    public AuthController(AuthService authService, ClientIpResolver clientIpResolver) {
+    public AuthController(
+        AuthService authService,
+        ClientIpResolver clientIpResolver,
+        ApiRateLimiter apiRateLimiter
+    ) {
         this.authService = authService;
         this.clientIpResolver = clientIpResolver;
+        this.apiRateLimiter = apiRateLimiter;
     }
 
     @PostMapping("/login")
@@ -41,6 +49,7 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public AuthResponse refresh(@Valid @RequestBody RefreshRequest req, HttpServletRequest http) {
+        apiRateLimiter.check("refresh", resolveClientIp(http));
         return authService.refresh(req, resolveClientIp(http), http.getHeader(HttpHeaders.USER_AGENT));
     }
 
@@ -54,8 +63,27 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/logout-all")
+    public ResponseEntity<Void> logoutAll(
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        HttpServletRequest http
+    ) {
+        authService.logoutAll(principal, resolveClientIp(http));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-password")
+    public MessageResponse changePassword(
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody ChangePasswordRequest req,
+        HttpServletRequest http
+    ) {
+        return authService.changePassword(principal, req, resolveClientIp(http));
+    }
+
     @PostMapping("/activate")
     public ActivationResponse activate(@Valid @RequestBody ActivateRequest req, HttpServletRequest http) {
+        apiRateLimiter.check("activate", resolveClientIp(http));
         return authService.activate(req, resolveClientIp(http));
     }
 
@@ -64,7 +92,9 @@ public class AuthController {
         @Valid @RequestBody PasswordResetRequest req,
         HttpServletRequest http
     ) {
-        return ResponseEntity.accepted().body(authService.requestPasswordReset(req, resolveClientIp(http)));
+        String clientIp = resolveClientIp(http);
+        apiRateLimiter.check("password-reset-request", clientIp, req.email() == null ? "" : req.email().trim().toLowerCase());
+        return ResponseEntity.accepted().body(authService.requestPasswordReset(req, clientIp));
     }
 
     @PostMapping("/password-reset/confirm")
@@ -72,6 +102,7 @@ public class AuthController {
         @Valid @RequestBody PasswordResetConfirmRequest req,
         HttpServletRequest http
     ) {
+        apiRateLimiter.check("password-reset-confirm", resolveClientIp(http));
         return authService.confirmPasswordReset(req, resolveClientIp(http));
     }
 

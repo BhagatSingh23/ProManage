@@ -613,6 +613,40 @@ class ChatRestIT extends IntegrationTestSupport {
     }
 
     @Test
+    void listRoomsSupportsPaginationHeadersAndBoundaries() throws Exception {
+        ensureProjectBootstrapped();
+
+        Actor eng = createAndActivateEmployee("pg-" + shortTag() + "@promanage.test", "Paged Eng");
+        UUID team1 = createTeam("Pg1 " + shortTag(), "pg1-" + shortTag(), null);
+        UUID team2 = createTeam("Pg2 " + shortTag(), "pg2-" + shortTag(), null);
+        UUID team3 = createTeam("Pg3 " + shortTag(), "pg3-" + shortTag(), null);
+        addTeamMember(team1, eng.employeeId(), "ENGINEER");
+        addTeamMember(team2, eng.employeeId(), "ENGINEER");
+        addTeamMember(team3, eng.employeeId(), "ENGINEER");
+        drainOutbox();
+
+        MvcResult p0 = mockMvc.perform(get("/api/v1/chats")
+                .param("page", "0")
+                .param("size", "2")
+                .header("Authorization", "Bearer " + eng.token()))
+            .andExpect(status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Total-Count", "3"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Has-More", "true"))
+            .andReturn();
+        assertThat(objectMapper.readTree(p0.getResponse().getContentAsString())).hasSize(2);
+
+        MvcResult p1 = mockMvc.perform(get("/api/v1/chats")
+                .param("page", "1")
+                .param("size", "2")
+                .header("Authorization", "Bearer " + eng.token()))
+            .andExpect(status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Total-Count", "3"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Has-More", "false"))
+            .andReturn();
+        assertThat(objectMapper.readTree(p1.getResponse().getContentAsString())).hasSize(1);
+    }
+
+    @Test
     void bodyLengthAndRedisRateLimitsEnforced() throws Exception {
         ensureProjectBootstrapped();
 

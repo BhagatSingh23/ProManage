@@ -3,6 +3,7 @@ package com.promanage.auth;
 import com.promanage.auth.AuthDtos.ActivateRequest;
 import com.promanage.auth.AuthDtos.ActivationResponse;
 import com.promanage.auth.AuthDtos.AuthResponse;
+import com.promanage.auth.AuthDtos.ChangePasswordRequest;
 import com.promanage.auth.AuthDtos.LoginRequest;
 import com.promanage.auth.AuthDtos.LogoutRequest;
 import com.promanage.auth.AuthDtos.MessageResponse;
@@ -367,6 +368,57 @@ public class AuthService {
         );
 
         return new MessageResponse("Password has been reset successfully.");
+    }
+
+    @Transactional
+    public void logoutAll(AuthenticatedUser principal, String clientIp) {
+        Instant now = Instant.now(clock);
+        int revoked = refreshTokenRepository.revokeAllByUserId(principal.userId(), now, "USER_LOGOUT_ALL");
+        auditService.record(
+            null,
+            principal.userId(),
+            principal.email(),
+            "USER_LOGOUT_ALL",
+            "USER",
+            principal.userId().toString(),
+            clientIp,
+            Map.of("revokedSessions", revoked)
+        );
+    }
+
+    @Transactional
+    public MessageResponse changePassword(
+        AuthenticatedUser principal,
+        ChangePasswordRequest req,
+        String clientIp
+    ) {
+        UserEntity user = userRepository.findById(principal.userId())
+            .orElseThrow(() -> ApiException.unauthorized("unauthorized", "Unauthorized", "User not found."));
+        if (user.getPasswordHash() == null
+            || !passwordEncoder.matches(req.currentPassword(), user.getPasswordHash())) {
+            throw ApiException.badRequest(
+                "invalid-current-password",
+                "Invalid Password",
+                "Current password is incorrect."
+            );
+        }
+        Instant now = Instant.now(clock);
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.setUpdatedAt(now);
+        userRepository.save(user);
+
+        int revoked = refreshTokenRepository.revokeAllByUserId(user.getId(), now, "PASSWORD_CHANGED");
+        auditService.record(
+            null,
+            user.getId(),
+            user.getEmail(),
+            "PASSWORD_CHANGED",
+            "USER",
+            user.getId().toString(),
+            clientIp,
+            Map.of("revokedSessions", revoked)
+        );
+        return new MessageResponse("Password changed. Please sign in again.");
     }
 
     @Transactional(readOnly = true)

@@ -13,7 +13,10 @@ import com.promanage.support.CapturingEmailSender;
 import com.promanage.support.IntegrationTestSupport;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,11 +31,12 @@ import org.springframework.test.web.servlet.MvcResult;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(IntegrationTestSupport.TestMailConfig.class)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
 
-    private static final String DB_URL = createFreshDatabase("proj");
+    private static final String DB_URL = createFreshDatabase("roles");
     private static final String PM_EMAIL = "pm-proj@promanage.test";
-    private static final String EMP_EMAIL = "dev-proj@promanage.test";
+    private static final String EMP_EMAIL = "emp-proj@promanage.test";
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
@@ -55,32 +59,18 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private static String pmAccess;
+    private static String projectId;
+    private static String empUserId;
+    private static String empAccess;
+    private static String empRefresh;
+
     @Test
-    void projectCreation409CasesInviteRoleEnforcementAndImmediateSuspension() throws Exception {
-        // Activate and log in as PM
-        outboxDispatcher.dispatchBatch();
-        String pmActToken = emailSender.latestTokenFor(PM_EMAIL).orElseThrow();
-        mockMvc.perform(post("/api/v1/auth/activate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "token", pmActToken,
-                    "password", "PmStrongPass123!",
-                    "fullName", "Lead PM"
-                ))))
-            .andExpect(status().isOk());
+    @Order(1)
+    void inviteBeforeProjectReturns409AndSecondProjectReturns409() throws Exception {
+        ensurePmActivated();
 
-        MvcResult pmLogin = mockMvc.perform(post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "email", PM_EMAIL,
-                    "password", "PmStrongPass123!"
-                ))))
-            .andExpect(status().isOk())
-            .andReturn();
-        String pmAccess = objectMapper.readTree(pmLogin.getResponse().getContentAsString())
-            .get("accessToken").asText();
-
-        // 1) Invite before project exists returns 409 Conflict
+        // Invite before project exists returns 409 Conflict
         mockMvc.perform(post("/api/v1/users/invite")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -92,7 +82,7 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.type").value("https://promanage.dev/problems/project-not-initialized"));
 
-        // 2) PM creates project (caller becomes PM; PM employee row & membership created)
+        // PM creates project
         MvcResult createProjectRes = mockMvc.perform(post("/api/v1/projects")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -105,7 +95,7 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
             .andExpect(jsonPath("$.slug").value("core-platform"))
             .andExpect(jsonPath("$.pm.email").value(PM_EMAIL))
             .andReturn();
-        String projectId = objectMapper.readTree(createProjectRes.getResponse().getContentAsString())
+        projectId = objectMapper.readTree(createProjectRes.getResponse().getContentAsString())
             .get("id").asText();
 
         Integer pmEmployeeRows = jdbcTemplate.queryForObject(
@@ -116,7 +106,7 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
         );
         assertThat(pmEmployeeRows).isEqualTo(1);
 
-        // 3) Second project creation returns 409 Conflict
+        // Second project creation returns 409 Conflict
         mockMvc.perform(post("/api/v1/projects")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -126,54 +116,18 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
                 ))))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.type").value("https://promanage.dev/problems/project-already-exists"));
+    }
 
-        // 4) PM invites EMPLOYEE (EMPLOYEE-only)
-        MvcResult inviteRes = mockMvc.perform(post("/api/v1/users/invite")
-                .header("Authorization", "Bearer " + pmAccess)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "email", EMP_EMAIL,
-                    "fullName", "Bob Dev",
-                    "jobTitle", "Backend Engineer"
-                ))))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.globalRole").value("EMPLOYEE"))
-            .andExpect(jsonPath("$.status").value("PENDING_ACTIVATION"))
-            .andReturn();
-        String empUserId = objectMapper.readTree(inviteRes.getResponse().getContentAsString())
-            .get("userId").asText();
+    @Test
+    @Order(2)
+    void employeeCanReadCurrentProjectButIsForbiddenOnPmEndpoints() throws Exception {
+        ensureEmployeeActivated();
 
-        // Dispatch outbox -> employee activates -> logs in
-        outboxDispatcher.dispatchBatch();
-        String empActToken = emailSender.latestTokenFor(EMP_EMAIL).orElseThrow();
-        mockMvc.perform(post("/api/v1/auth/activate")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "token", empActToken,
-                    "password", "DevStrongPass123!"
-                ))))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.user.globalRole").value("EMPLOYEE"));
-
-        MvcResult empLogin = mockMvc.perform(post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of(
-                    "email", EMP_EMAIL,
-                    "password", "DevStrongPass123!"
-                ))))
-            .andExpect(status().isOk())
-            .andReturn();
-        JsonNode empAuth = objectMapper.readTree(empLogin.getResponse().getContentAsString());
-        String empAccess = empAuth.get("accessToken").asText();
-        String empRefresh = empAuth.get("refreshToken").asText();
-
-        // Employee can read project & /me
         mockMvc.perform(get("/api/v1/projects/current")
                 .header("Authorization", "Bearer " + empAccess))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(projectId));
 
-        // 5) Role enforcement: EMPLOYEE is forbidden from PM endpoints (403 ProblemDetail)
         mockMvc.perform(post("/api/v1/projects")
                 .header("Authorization", "Bearer " + empAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -190,8 +144,13 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
         mockMvc.perform(post("/api/v1/users/" + empUserId + "/suspend")
                 .header("Authorization", "Bearer " + empAccess))
             .andExpect(status().isForbidden());
+    }
 
-        // 6) PM suspends employee -> existing access token immediately rejected, refresh token revoked
+    @Test
+    @Order(3)
+    void suspendedUserIsBlockedImmediatelyOnAccessRefreshAndLogin() throws Exception {
+        ensureEmployeeActivated();
+
         mockMvc.perform(post("/api/v1/users/" + empUserId + "/suspend")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -215,8 +174,12 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
                     "password", "DevStrongPass123!"
                 ))))
             .andExpect(status().isUnauthorized());
+    }
 
-        // 7) PM reactivates employee -> employee can log in again
+    @Test
+    @Order(4)
+    void reactivatedUserCanLogInAgain() throws Exception {
+        ensureEmployeeActivated();
         mockMvc.perform(post("/api/v1/users/" + empUserId + "/reactivate")
                 .header("Authorization", "Bearer " + pmAccess))
             .andExpect(status().isOk())
@@ -229,5 +192,73 @@ class UserSuspensionAndRoleEnforcementIT extends IntegrationTestSupport {
                     "password", "DevStrongPass123!"
                 ))))
             .andExpect(status().isOk());
+    }
+
+    private void ensurePmActivated() throws Exception {
+        if (pmAccess != null) {
+            return;
+        }
+        outboxDispatcher.dispatchBatch();
+        String pmActToken = emailSender.latestTokenFor(PM_EMAIL).orElseThrow();
+        mockMvc.perform(post("/api/v1/auth/activate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "token", pmActToken,
+                    "password", "PmStrongPass123!",
+                    "fullName", "Lead PM"
+                ))))
+            .andExpect(status().isOk());
+        MvcResult pmLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", PM_EMAIL,
+                    "password", "PmStrongPass123!"
+                ))))
+            .andExpect(status().isOk())
+            .andReturn();
+        pmAccess = objectMapper.readTree(pmLogin.getResponse().getContentAsString()).get("accessToken").asText();
+    }
+
+    private void ensureEmployeeActivated() throws Exception {
+        ensurePmActivated();
+        if (empAccess != null) {
+            return;
+        }
+        MvcResult inviteRes = mockMvc.perform(post("/api/v1/users/invite")
+                .header("Authorization", "Bearer " + pmAccess)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", EMP_EMAIL,
+                    "fullName", "Bob Dev",
+                    "jobTitle", "Backend Engineer"
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.globalRole").value("EMPLOYEE"))
+            .andExpect(jsonPath("$.status").value("PENDING_ACTIVATION"))
+            .andReturn();
+        empUserId = objectMapper.readTree(inviteRes.getResponse().getContentAsString()).get("userId").asText();
+
+        outboxDispatcher.dispatchBatch();
+        String empActToken = emailSender.latestTokenFor(EMP_EMAIL).orElseThrow();
+        mockMvc.perform(post("/api/v1/auth/activate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "token", empActToken,
+                    "password", "DevStrongPass123!"
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.user.globalRole").value("EMPLOYEE"));
+
+        MvcResult empLogin = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", EMP_EMAIL,
+                    "password", "DevStrongPass123!"
+                ))))
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode empAuth = objectMapper.readTree(empLogin.getResponse().getContentAsString());
+        empAccess = empAuth.get("accessToken").asText();
+        empRefresh = empAuth.get("refreshToken").asText();
     }
 }

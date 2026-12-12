@@ -58,6 +58,7 @@ class TeamSummary {
   final String? description;
   final String status;
   final TeamMember? lead;
+  final String? myRole;
   final int memberCount;
   final DateTime createdAt;
   final DateTime? archivedAt;
@@ -70,6 +71,7 @@ class TeamSummary {
     this.description,
     required this.status,
     this.lead,
+    this.myRole,
     required this.memberCount,
     required this.createdAt,
     this.archivedAt,
@@ -86,6 +88,7 @@ class TeamSummary {
       lead: json['lead'] is Map<String, dynamic>
           ? TeamMember.fromJson(json['lead'] as Map<String, dynamic>)
           : null,
+      myRole: json['myRole']?.toString(),
       memberCount: (json['memberCount'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.parse(json['createdAt'].toString()),
       archivedAt: json['archivedAt'] != null

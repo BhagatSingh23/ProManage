@@ -94,6 +94,26 @@ void main() {
     expect(find.text('ProManage GitHub'), findsOneWidget);
   });
 
+  testWidgets('a PM sees a warning when a connection secret cannot be read', (
+    tester,
+  ) async {
+    final api = FakeGithubApi(
+      connections: [
+        githubConnection(name: 'Broken key', secretUnreadable: true),
+      ],
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuration'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('github_secret_unreadable_banner')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Broken key'), findsWidgets);
+  });
+
   testWidgets('connection errors show as an error state', (tester) async {
     final api = FakeGithubApi(
       error: const ApiException(

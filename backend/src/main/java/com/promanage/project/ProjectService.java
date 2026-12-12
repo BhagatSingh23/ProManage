@@ -9,6 +9,7 @@ import com.promanage.project.ProjectDtos.CreateProjectRequest;
 import com.promanage.project.ProjectDtos.ProjectPmSummary;
 import com.promanage.project.ProjectDtos.ProjectResponse;
 import com.promanage.project.ProjectDtos.TransferPmRequest;
+import com.promanage.project.ProjectDtos.UpdateProjectRequest;
 import com.promanage.team.TeamEntity;
 import com.promanage.team.TeamMembershipEntity;
 import com.promanage.team.TeamMembershipRepository;
@@ -28,6 +29,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -368,6 +370,95 @@ public class ProjectService {
                 "No project has been created yet."
             ));
         assertCanViewProject(actor, project.getId());
+        return toResponse(project);
+    }
+
+    @Transactional
+    public ProjectResponse updateCurrentProject(
+        AuthenticatedUser actor,
+        UpdateProjectRequest req,
+        String clientIp
+    ) {
+        ProjectEntity existingProject = projectRepository.findFirstByOrderByCreatedAtAsc()
+            .orElseThrow(() -> ApiException.notFound(
+                "project-not-found",
+                "Project Not Found",
+                "No project has been created yet."
+            ));
+        ProjectEntity project = projectRepository.findByIdForUpdate(existingProject.getId())
+            .orElseThrow(() -> ApiException.notFound(
+                "project-not-found",
+                "Project Not Found",
+                "No project has been created yet."
+            ));
+
+        // Server-side gate: PM role is also enforced by @PreAuthorize, but the
+        // project membership is checked here so the scope cannot drift.
+        if (actor.globalRole() != GlobalRole.PM) {
+            throw ApiException.forbidden("forbidden", "Forbidden", "Only the Project Manager can change project settings.");
+        }
+        boolean actorIsActivePm = membershipRepository
+            .findByProjectIdAndRoleAndStatus(project.getId(), GlobalRole.PM, MembershipStatus.ACTIVE)
+            .map(m -> m.getUserId().equals(actor.userId()))
+            .orElse(false);
+        if (!actorIsActivePm) {
+            throw ApiException.forbidden("forbidden", "Forbidden", "Only the Project Manager can change project settings.");
+        }
+
+        boolean changesName = req.name() != null;
+        boolean changesDescription = req.description() != null || Boolean.TRUE.equals(req.clearDescription());
+        if (!changesName && !changesDescription) {
+            throw ApiException.badRequest(
+                "no-project-changes",
+                "No Changes",
+                "Provide a name or a description to update."
+            );
+        }
+
+        Map<String, Object> auditMeta = new java.util.LinkedHashMap<>();
+        if (changesName) {
+            String name = req.name().trim();
+            if (name.isEmpty()) {
+                throw ApiException.badRequest(
+                    "invalid-project-name",
+                    "Invalid Project Name",
+                    "Project name must not be blank."
+                );
+            }
+            if (!name.equals(project.getName())) {
+                auditMeta.put("previousName", project.getName());
+                auditMeta.put("name", name);
+                project.setName(name);
+            }
+        }
+        if (changesDescription) {
+            String description = Boolean.TRUE.equals(req.clearDescription())
+                ? null
+                : (StringUtils.hasText(req.description()) ? req.description().trim() : null);
+            if (!Objects.equals(description, project.getDescription())) {
+                auditMeta.put("descriptionChanged", true);
+                project.setDescription(description);
+            }
+        }
+
+        if (auditMeta.isEmpty()) {
+            return toResponse(project);
+        }
+
+        project.setUpdatedAt(Instant.now(clock));
+        projectRepository.saveAndFlush(project);
+
+        auditService.record(
+            project.getId(),
+            actor.userId(),
+            actor.email(),
+            "PROJECT_UPDATED",
+            "PROJECT",
+            project.getId().toString(),
+            clientIp,
+            auditMeta
+        );
+
         return toResponse(project);
     }
 

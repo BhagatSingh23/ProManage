@@ -14,6 +14,12 @@ abstract class ProjectApi {
   });
 
   Future<ProjectSummary> transferPm(String targetEmployeeId);
+
+  Future<ProjectSummary> updateCurrentProject({
+    String? name,
+    String? description,
+    bool clearDescription = false,
+  });
 }
 
 class DioProjectApi implements ProjectApi {
@@ -52,6 +58,27 @@ class DioProjectApi implements ProjectApi {
       }
       final res = await _dio.post<Map<String, dynamic>>(
         '/api/v1/projects',
+        data: payload,
+      );
+      return ProjectSummary.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<ProjectSummary> updateCurrentProject({
+    String? name,
+    String? description,
+    bool clearDescription = false,
+  }) async {
+    try {
+      final payload = <String, dynamic>{};
+      if (name != null) payload['name'] = name.trim();
+      if (description != null) payload['description'] = description.trim();
+      if (clearDescription) payload['clearDescription'] = true;
+      final res = await _dio.patch<Map<String, dynamic>>(
+        '/api/v1/projects/current',
         data: payload,
       );
       return ProjectSummary.fromJson(res.data!);

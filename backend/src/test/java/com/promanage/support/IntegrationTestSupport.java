@@ -33,7 +33,8 @@ public abstract class IntegrationTestSupport {
         new PostgreSQLContainer<>("postgres:16-alpine")
             .withDatabaseName("postgres")
             .withUsername(MIGRATOR_USER)
-            .withPassword(MIGRATOR_PASSWORD);
+            .withPassword(MIGRATOR_PASSWORD)
+            .withCommand("postgres", "-c", "max_connections=300");
 
     @SuppressWarnings("resource")
     protected static final GenericContainer<?> REDIS =
@@ -132,6 +133,7 @@ public abstract class IntegrationTestSupport {
         registry.add("spring.datasource.url", () -> jdbcUrl);
         registry.add("spring.datasource.username", () -> APP_USER);
         registry.add("spring.datasource.password", () -> APP_PASSWORD);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
         registry.add("spring.flyway.url", () -> jdbcUrl);
         registry.add("spring.flyway.user", () -> MIGRATOR_USER);
         registry.add("spring.flyway.password", () -> MIGRATOR_PASSWORD);
@@ -146,6 +148,11 @@ public abstract class IntegrationTestSupport {
         );
         registry.add("app.outbox.redis.stream-prefix", () -> "promanage:test:" + dbTag + ":shard");
         registry.add("app.outbox.redis.dlq-stream", () -> "promanage:test:" + dbTag + ":dlq");
+        // One Redis instance is shared by every test class, so endpoint rate-limit
+        // buckets are namespaced per database. Real limits are covered by
+        // PublicEndpointRateLimitIT, which sets its own values.
+        registry.add("app.security.endpoint-rate-limit-key-prefix", () ->
+            "promanage:test:" + dbTag + ":ratelimit:");
     }
 
     @TestConfiguration

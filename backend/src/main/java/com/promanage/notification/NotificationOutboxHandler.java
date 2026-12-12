@@ -2,6 +2,9 @@ package com.promanage.notification;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.promanage.chat.ChatMemberEntity;
+import com.promanage.chat.ChatMemberRepository;
+import com.promanage.chat.ChatWebSocketSessionRegistry;
 import com.promanage.common.outbox.OutboxEventHandler;
 import com.promanage.common.outbox.OutboxEventRecord;
 import com.promanage.common.outbox.OutboxEventType;
@@ -28,26 +31,36 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
         OutboxEventType.TEAM_MEMBER_ROLE_CHANGED,
         OutboxEventType.TEAM_MEMBER_REMOVED,
         OutboxEventType.TEAM_MEMBER_TRANSFERRED,
-        OutboxEventType.TEAM_LEAD_CHANGED
+        OutboxEventType.TEAM_LEAD_CHANGED,
+        OutboxEventType.CHAT_MESSAGE_SENT
     );
 
     private final NotificationService notificationService;
+    private final PushSender pushSender;
     private final EmployeeRepository employeeRepository;
     private final TeamMembershipRepository membershipRepository;
     private final TaskRepository taskRepository;
+    private final ChatMemberRepository chatMemberRepository;
+    private final ChatWebSocketSessionRegistry chatSessionRegistry;
     private final ObjectMapper objectMapper;
 
     public NotificationOutboxHandler(
         NotificationService notificationService,
+        PushSender pushSender,
         EmployeeRepository employeeRepository,
         TeamMembershipRepository membershipRepository,
         TaskRepository taskRepository,
+        ChatMemberRepository chatMemberRepository,
+        ChatWebSocketSessionRegistry chatSessionRegistry,
         ObjectMapper objectMapper
     ) {
         this.notificationService = notificationService;
+        this.pushSender = pushSender;
         this.employeeRepository = employeeRepository;
         this.membershipRepository = membershipRepository;
         this.taskRepository = taskRepository;
+        this.chatMemberRepository = chatMemberRepository;
+        this.chatSessionRegistry = chatSessionRegistry;
         this.objectMapper = objectMapper;
     }
 
@@ -79,7 +92,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
         switch (event.eventType()) {
             case OutboxEventType.TASK_ASSIGNED -> {
                 if (assigneeUserId != null && !assigneeUserId.equals(actorUserId)) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         assigneeUserId,
                         projectId,
@@ -98,7 +111,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                             if (leadUserId != null
                                 && !leadUserId.equals(actorUserId)
                                 && !leadUserId.equals(assigneeUserId)) {
-                                notificationService.createIdempotent(
+                                createAndPush(
                                     event.id(),
                                     leadUserId,
                                     projectId,
@@ -124,7 +137,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                     });
                 }
                 for (UUID userId : recipients) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         userId,
                         projectId,
@@ -138,7 +151,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
             case OutboxEventType.USER_ACTIVATION_EMAIL -> {
                 UUID invitedUserId = parseUuid(payload.path("userId").asText(null));
                 if (projectId != null && invitedUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         invitedUserId,
                         projectId,
@@ -153,7 +166,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                 UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
                 String role = payload.path("role").asText("MEMBER");
                 if (projectId != null && memberUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         memberUserId,
                         projectId,
@@ -168,7 +181,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                 UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
                 String role = payload.path("role").asText("MEMBER");
                 if (projectId != null && memberUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         memberUserId,
                         projectId,
@@ -182,7 +195,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
             case OutboxEventType.TEAM_MEMBER_REMOVED -> {
                 UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
                 if (projectId != null && memberUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         memberUserId,
                         projectId,
@@ -197,7 +210,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                 UUID memberUserId = resolveUserId(parseUuid(payload.path("employeeId").asText(null)));
                 UUID toTeamId = parseUuid(payload.path("toTeamId").asText(null));
                 if (projectId != null && memberUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         memberUserId,
                         projectId,
@@ -211,7 +224,7 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
             case OutboxEventType.TEAM_LEAD_CHANGED -> {
                 UUID newLeadUserId = resolveUserId(parseUuid(payload.path("newLeadEmployeeId").asText(null)));
                 if (projectId != null && newLeadUserId != null) {
-                    notificationService.createIdempotent(
+                    createAndPush(
                         event.id(),
                         newLeadUserId,
                         projectId,
@@ -222,9 +235,66 @@ public class NotificationOutboxHandler implements OutboxEventHandler {
                     );
                 }
             }
+            case OutboxEventType.CHAT_MESSAGE_SENT -> {
+                UUID roomId = parseUuid(payload.path("roomId").asText(null));
+                UUID senderUserId = parseUuid(payload.path("senderUserId").asText(null));
+                String roomName = payload.path("roomName").asText("Chat");
+                String senderName = payload.path("senderName").asText("Teammate");
+                String bodyPreview = payload.path("bodyPreview").asText("");
+                if (projectId != null && roomId != null) {
+                    for (ChatMemberEntity member : chatMemberRepository.findAllByRoomId(roomId)) {
+                        UUID recipientId = member.getUserId();
+                        if (recipientId.equals(senderUserId) || chatSessionRegistry.isUserViewingRoom(recipientId, roomId)) {
+                            continue;
+                        }
+                        boolean changed = notificationService.upsertBatchedChatNotification(
+                            event.id(),
+                            recipientId,
+                            projectId,
+                            roomId,
+                            roomName,
+                            senderName,
+                            bodyPreview
+                        );
+                        if (changed) {
+                            pushSender.send(new PushNotificationPayload(
+                                recipientId,
+                                projectId,
+                                "CHAT_MESSAGE",
+                                truncate("New message in " + roomName),
+                                senderName + ": " + bodyPreview,
+                                "/chats/" + roomId
+                            ));
+                        }
+                    }
+                }
+            }
             default -> {
                 // No-op
             }
+        }
+    }
+
+    private void createAndPush(
+        UUID outboxEventId,
+        UUID userId,
+        UUID projectId,
+        String kind,
+        String title,
+        String body,
+        String linkRoute
+    ) {
+        boolean created = notificationService.createIdempotent(
+            outboxEventId,
+            userId,
+            projectId,
+            kind,
+            title,
+            body,
+            linkRoute
+        );
+        if (created) {
+            pushSender.send(new PushNotificationPayload(userId, projectId, kind, title, body, linkRoute));
         }
     }
 

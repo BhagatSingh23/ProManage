@@ -4,7 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:promanage_app/core/network/api_exception.dart';
 import 'package:promanage_app/core/theme/app_theme.dart';
 import 'package:promanage_app/core/widgets/state_views.dart';
+import 'package:promanage_app/core/widgets/status_badges.dart';
+import 'package:promanage_app/features/auth/data/auth_api.dart';
 import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
+import 'package:promanage_app/features/dashboard/presentation/dashboard_controller.dart';
+import 'package:promanage_app/features/projects/data/project_models.dart';
+import 'package:promanage_app/features/projects/presentation/project_controller.dart';
 import 'package:promanage_app/features/settings/data/admin_api.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -75,31 +80,356 @@ class _UserSettingsTab extends ConsumerWidget {
             onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _ProjectSettingsTab extends StatelessWidget {
-  const _ProjectSettingsTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
+        const SizedBox(height: 12),
         Card(
           child: ListTile(
-            leading: const Icon(Icons.account_tree_outlined),
-            title: const Text('PM Ownership & Hierarchy'),
-            subtitle: const Text('Manage project teams and atomic PM transfer.'),
-            trailing: OutlinedButton(
-              onPressed: () => context.go('/hierarchy'),
-              child: const Text('Open Hierarchy'),
+            key: const Key('settings_change_password_tile'),
+            leading: const Icon(Icons.password_outlined),
+            title: const Text('Change Password'),
+            subtitle: const Text(
+              'Update your password and sign out active sessions.',
             ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showChangePasswordDialog(context, ref),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            key: const Key('settings_logout_all_tile'),
+            leading: const Icon(Icons.logout),
+            title: const Text('Sign Out Everywhere'),
+            subtitle: const Text(
+              'Revoke all refresh tokens across all devices.',
+            ),
+            onTap: () => _confirmLogoutAll(context, ref),
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _showChangePasswordDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final currentCtrl = TextEditingController();
+    final nextCtrl = TextEditingController();
+    String? error;
+    var saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Change Password'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (error != null) ...[
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                TextField(
+                  key: const Key('change_pw_current_field'),
+                  controller: currentCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Current password',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('change_pw_new_field'),
+                  controller: nextCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New password (min 8 chars)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('change_pw_submit_btn'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (nextCtrl.text.length < 8) {
+                        setState(() => error = 'New password must be at least 8 characters.');
+                        return;
+                      }
+                      setState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        final msg = await ref.read(authApiProvider).changePassword(
+                              currentPassword: currentCtrl.text,
+                              newPassword: nextCtrl.text,
+                            );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(msg)),
+                          );
+                        }
+                        await ref.read(authControllerProvider.notifier).logout();
+                      } on ApiException catch (e) {
+                        setState(() {
+                          saving = false;
+                          error = e.detail;
+                        });
+                      } catch (e) {
+                        setState(() {
+                          saving = false;
+                          error = e.toString();
+                        });
+                      }
+                    },
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmLogoutAll(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign Out Everywhere'),
+        content: const Text(
+          'This will revoke all active sessions on all devices. Continue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('logout_all_confirm_btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sign Out Everywhere'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(authApiProvider).logoutAll();
+      await ref.read(authControllerProvider.notifier).logout();
+    } on ApiException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.detail)),
+        );
+      }
+    }
+  }
+}
+
+class _ProjectSettingsTab extends ConsumerStatefulWidget {
+  const _ProjectSettingsTab();
+
+  @override
+  ConsumerState<_ProjectSettingsTab> createState() =>
+      _ProjectSettingsTabState();
+}
+
+class _ProjectSettingsTabState extends ConsumerState<_ProjectSettingsTab> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _descCtrl = TextEditingController();
+  String? _loadedProjectId;
+  bool _saving = false;
+  String? _error;
+  String? _success;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncFrom(ProjectSummary project) {
+    if (_loadedProjectId == project.id) return;
+    _loadedProjectId = project.id;
+    _nameCtrl.text = project.name;
+    _descCtrl.text = project.description ?? '';
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+      _success = null;
+    });
+    final description = _descCtrl.text.trim();
+    try {
+      await ref
+          .read(currentProjectProvider.notifier)
+          .updateProject(
+            name: _nameCtrl.text.trim(),
+            description: description,
+            clearDescription: description.isEmpty,
+          );
+      ref.invalidate(dashboardSummaryProvider);
+      if (mounted) {
+        setState(() => _success = 'Project settings saved.');
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.displayMessage);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not save project settings.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final projectAsync = ref.watch(currentProjectProvider);
+
+    return projectAsync.when(
+      loading: () => const LoadingStateView(message: 'Loading project...'),
+      error: (err, _) => ErrorStateView(
+        message: err is ApiException ? err.displayMessage : err.toString(),
+        onRetry: () => ref.read(currentProjectProvider.notifier).reload(),
+      ),
+      data: (project) {
+        if (project == null) {
+          return const EmptyStateView(
+            icon: Icons.folder_off_outlined,
+            title: 'No project yet',
+            subtitle: 'Create the project from the Projects screen first.',
+          );
+        }
+        _syncFrom(project);
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Project Settings',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Slug: ${project.slug} (cannot be changed)',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 16),
+                      if (_error != null) ...[
+                        InlineErrorBanner(message: _error!),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_success != null) ...[
+                        Container(
+                          key: const Key('project_settings_success'),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(_success!),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        key: const Key('project_settings_name_field'),
+                        controller: _nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Project Name',
+                        ),
+                        validator: (v) {
+                          final value = v?.trim() ?? '';
+                          if (value.isEmpty) return 'Project name is required';
+                          if (value.length > 150) {
+                            return 'Project name must be 1 to 150 characters';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        key: const Key('project_settings_description_field'),
+                        controller: _descCtrl,
+                        maxLines: 3,
+                        maxLength: 2000,
+                        decoration: const InputDecoration(
+                          labelText: 'Description (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
+                          key: const Key('project_settings_save_button'),
+                          onPressed: _saving ? null : _save,
+                          child: _saving
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Save Changes'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.account_tree_outlined),
+                title: const Text('PM Ownership & Hierarchy'),
+                subtitle: const Text(
+                  'Manage project teams and atomic PM transfer.',
+                ),
+                trailing: OutlinedButton(
+                  onPressed: () => context.go('/hierarchy'),
+                  child: const Text('Open Hierarchy'),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -114,6 +444,8 @@ class _AuditViewerTab extends ConsumerStatefulWidget {
 class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
   final TextEditingController _actionCtrl = TextEditingController();
   final TextEditingController _targetCtrl = TextEditingController();
+  final TextEditingController _actorEmailCtrl = TextEditingController();
+  final TextEditingController _targetIdCtrl = TextEditingController();
   int _page = 0;
   AuditLogPage? _data;
   bool _loading = true;
@@ -129,6 +461,8 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
   void dispose() {
     _actionCtrl.dispose();
     _targetCtrl.dispose();
+    _actorEmailCtrl.dispose();
+    _targetIdCtrl.dispose();
     super.dispose();
   }
 
@@ -141,6 +475,8 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
       final res = await ref.read(adminApiProvider).listAuditLogs(
             action: _actionCtrl.text.trim(),
             targetType: _targetCtrl.text.trim(),
+            targetId: _targetIdCtrl.text.trim(),
+            actorEmail: _actorEmailCtrl.text.trim(),
             page: _page,
           );
       if (mounted) {
@@ -165,9 +501,13 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
+              SizedBox(
+                width: 170,
                 child: TextField(
                   controller: _actionCtrl,
                   decoration: const InputDecoration(
@@ -177,8 +517,8 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
+              SizedBox(
+                width: 170,
                 child: TextField(
                   controller: _targetCtrl,
                   decoration: const InputDecoration(
@@ -188,7 +528,30 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              SizedBox(
+                width: 190,
+                child: TextField(
+                  key: const Key('audit_actor_email_filter'),
+                  controller: _actorEmailCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Actor email filter',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 190,
+                child: TextField(
+                  key: const Key('audit_target_id_filter'),
+                  controller: _targetIdCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Target ID filter',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
               FilledButton(
                 onPressed: () {
                   _page = 0;

@@ -38,9 +38,29 @@ class ChatsScreen extends ConsumerWidget {
           onRefresh: () => ref.read(chatControllerProvider.notifier).loadRooms(),
           child: ListView.separated(
             padding: const EdgeInsets.all(16),
-            itemCount: state.rooms.length,
+            itemCount: state.rooms.length + (state.roomsHasMore ? 1 : 0),
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
+              if (index >= state.rooms.length) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: OutlinedButton(
+                      key: const Key('chats_load_more_button'),
+                      onPressed: state.isLoadingMoreRooms
+                          ? null
+                          : () => ref
+                                .read(chatControllerProvider.notifier)
+                                .loadMoreRooms(),
+                      child: Text(
+                        state.isLoadingMoreRooms
+                            ? 'Loading...'
+                            : 'Load more (${state.rooms.length} of ${state.roomsTotalCount})',
+                      ),
+                    ),
+                  ),
+                );
+              }
               final room = state.rooms[index];
               final isLeadership = room.roomType == ChatRoomType.leadership;
               return Card(

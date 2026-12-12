@@ -28,6 +28,13 @@ abstract class AuthApi {
   });
 
   Future<UserSummary> me();
+
+  Future<String> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
+  Future<void> logoutAll();
 }
 
 class DioAuthApi implements AuthApi {
@@ -136,6 +143,35 @@ class DioAuthApi implements AuthApi {
     try {
       final res = await _dio.get<Map<String, dynamic>>('/api/v1/auth/me');
       return UserSummary.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<String> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/auth/change-password',
+        data: {
+          'currentPassword': currentPassword,
+          'newPassword': newPassword,
+        },
+      );
+      return res.data?['message']?.toString() ??
+          'Password changed. Please sign in again.';
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<void> logoutAll() async {
+    try {
+      await _dio.post<void>('/api/v1/auth/logout-all');
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

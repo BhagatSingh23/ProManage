@@ -89,6 +89,7 @@ public class GithubConnectionService {
         connection.setStatus(GithubConnectionStatus.ACTIVE);
         connection.setSecretCiphertext(encrypted.ciphertext());
         connection.setSecretKeyVersion(encrypted.keyVersion());
+        connection.setSecretUnreadable(false);
         connection.setSecretCreatedAt(now);
         connection.setNotifyUnassignedRepoEvents(Boolean.TRUE.equals(req.notifyUnassignedRepoEvents()));
         connection.setCreatedByUserId(actor.userId());
@@ -221,6 +222,7 @@ public class GithubConnectionService {
         Instant now = Instant.now(clock);
         connection.setSecretCiphertext(encrypted.ciphertext());
         connection.setSecretKeyVersion(encrypted.keyVersion());
+        connection.setSecretUnreadable(false);
         connection.setSecretCreatedAt(now);
         connection.setUpdatedAt(now);
         connectionRepository.saveAndFlush(connection);
@@ -383,6 +385,25 @@ public class GithubConnectionService {
         }
     }
 
+    /** Used by the startup canary check: every connection secret becomes unreadable at once. */
+    @Transactional
+    public int markAllSecretsUnreadable() {
+        return connectionRepository.markAllSecretUnreadable(Instant.now(clock));
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public boolean markSecretUnreadable(UUID connectionId) {
+        return connectionRepository.findById(connectionId).map(conn -> {
+            if (!conn.isSecretUnreadable()) {
+                conn.setSecretUnreadable(true);
+                conn.setUpdatedAt(Instant.now(clock));
+                connectionRepository.saveAndFlush(conn);
+                return true;
+            }
+            return false;
+        }).orElse(false);
+    }
+
     private ConnectionResponse toResponse(GithubConnectionEntity connection) {
         return new ConnectionResponse(
             connection.getId(),
@@ -390,6 +411,7 @@ public class GithubConnectionService {
             connection.getName(),
             connection.getStatus(),
             connection.isNotifyUnassignedRepoEvents(),
+            connection.isSecretUnreadable(),
             "/api/v1/github/webhooks/" + connection.getId(),
             connection.getSecretCreatedAt(),
             connection.getCreatedAt(),

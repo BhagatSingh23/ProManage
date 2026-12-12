@@ -116,17 +116,20 @@ class ChatWebSocketLimitsIT extends IntegrationTestSupport {
     }
 
     @Test
-    void authTimeoutAndIdleTimeoutCloseSessionsCleanly() throws Exception {
+    void authTimeoutClosesUnauthenticatedSessionWith4401() throws Exception {
         ensureProjectBootstrapped();
 
-        // 1) Auth timeout (400ms): connect without sending auth frame -> server closes with 4401
         try (TestWsClient unauth = TestWsClient.connectRaw(port, objectMapper)) {
             JsonNode err = unauth.awaitType("error", 3);
             assertThat(err.get("payload").get("code").asText()).isEqualTo("AUTH_TIMEOUT");
             assertThat(unauth.awaitCloseCode(3)).isEqualTo(4401);
         }
+    }
 
-        // 2) Idle timeout (700ms): authenticate and stay silent -> server closes with 4008
+    @Test
+    void idleTimeoutClosesInactiveSessionWith4008() throws Exception {
+        ensureProjectBootstrapped();
+
         String ticket = issueTicket(pmToken);
         try (TestWsClient idle = TestWsClient.connectRaw(port, objectMapper)) {
             idle.send("auth", Map.of("ticket", ticket));

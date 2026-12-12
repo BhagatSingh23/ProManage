@@ -47,6 +47,15 @@ class _FakeAuthApi implements AuthApi {
   }) => throw UnimplementedError();
 
   @override
+  Future<String> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async => 'Password changed';
+
+  @override
+  Future<void> logoutAll() async {}
+
+  @override
   Future<AuthTokensResponse> login({
     required String email,
     required String password,
@@ -95,6 +104,13 @@ class _FakeProjectApi implements ProjectApi {
     if (onTransferPm != null) return onTransferPm!(targetEmployeeId);
     throw UnimplementedError();
   }
+
+  @override
+  Future<ProjectSummary> updateCurrentProject({
+    String? name,
+    String? description,
+    bool clearDescription = false,
+  }) => throw UnimplementedError();
 }
 
 class _FakeEmployeeApi implements EmployeeApi {

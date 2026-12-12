@@ -31,6 +31,7 @@ public final class GithubConnectionDtos {
         String name,
         GithubConnectionStatus status,
         boolean notifyUnassignedRepoEvents,
+        boolean secretUnreadable,
         String webhookPath,
         Instant secretCreatedAt,
         Instant createdAt,

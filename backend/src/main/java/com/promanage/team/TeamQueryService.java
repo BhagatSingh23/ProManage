@@ -85,7 +85,8 @@ public class TeamQueryService {
             teamsPage.map(team -> toSummary(
                 team,
                 membershipsByTeam.getOrDefault(team.getId(), List.of()),
-                employeesById
+                employeesById,
+                actor.userId()
             ))
         );
     }
@@ -194,11 +195,17 @@ public class TeamQueryService {
     private TeamSummary toSummary(
         TeamEntity team,
         List<TeamMembershipEntity> memberships,
-        Map<UUID, EmployeeEntity> employeesById
+        Map<UUID, EmployeeEntity> employeesById,
+        UUID actorUserId
     ) {
         List<TeamMemberResponse> memberResponses = mapMembers(memberships, employeesById);
         TeamMemberResponse lead = memberResponses.stream()
             .filter(m -> m.role() == TeamRole.LEAD)
+            .findFirst()
+            .orElse(null);
+        TeamRole myRole = memberResponses.stream()
+            .filter(m -> actorUserId.equals(m.userId()))
+            .map(TeamMemberResponse::role)
             .findFirst()
             .orElse(null);
         return new TeamSummary(
@@ -209,6 +216,7 @@ public class TeamQueryService {
             team.getDescription(),
             team.getStatus(),
             lead,
+            myRole,
             memberResponses.size(),
             team.getCreatedAt(),
             team.getArchivedAt()

@@ -60,6 +60,17 @@ class GithubSecretCipherTest {
     }
 
     @Test
+    void wrongEncryptionKeyFailsCleanly() {
+        GithubSecretCipher original = new GithubSecretCipher(properties(VALID_KEY));
+        GithubSecretCipher wrong = new GithubSecretCipher(properties("MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="));
+        UUID connectionId = UUID.randomUUID();
+        var encrypted = original.encrypt(connectionId, "webhook-secret");
+
+        assertThatThrownBy(() -> wrong.decrypt(connectionId, encrypted.ciphertext(), encrypted.keyVersion()))
+            .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void missingOrWrongSizedKeyFailsConstruction() {
         assertThatThrownBy(() -> new GithubSecretCipher(properties(null)))
             .isInstanceOf(IllegalStateException.class);

@@ -39,6 +39,11 @@ public final class AuthDtos {
         @NotBlank @Size(min = 8, max = 128) String newPassword
     ) {}
 
+    public record ChangePasswordRequest(
+        @NotBlank String currentPassword,
+        @NotBlank @Size(min = 8, max = 128) String newPassword
+    ) {}
+
     public record UserSummary(
         UUID id,
         String email,

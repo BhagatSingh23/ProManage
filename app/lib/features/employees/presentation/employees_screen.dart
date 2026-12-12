@@ -152,6 +152,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                           );
                         }
                         ref.invalidate(employeeDirectoryProvider);
+                        ref.invalidate(employeesPagedProvider);
                         if (dialogContext.mounted) {
                           Navigator.of(dialogContext).pop();
                         }
@@ -180,6 +181,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
     try {
       await action();
       ref.invalidate(employeeDirectoryProvider);
+      ref.invalidate(employeesPagedProvider);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _bannerError = e.displayMessage);
@@ -199,7 +201,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
     }
 
     final filter = ref.watch(employeeFilterProvider);
-    final dirAsync = ref.watch(employeeDirectoryProvider);
+    final dirAsync = ref.watch(employeesPagedProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -207,7 +209,10 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
         actions: [
           IconButton(
             tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(employeeDirectoryProvider),
+            onPressed: () {
+              ref.invalidate(employeeDirectoryProvider);
+              ref.invalidate(employeesPagedProvider);
+            },
             icon: const Icon(Icons.refresh),
           ),
           const SizedBox(width: 4),
@@ -293,9 +298,13 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                   message: err is ApiException
                       ? err.displayMessage
                       : err.toString(),
-                  onRetry: () => ref.invalidate(employeeDirectoryProvider),
+                  onRetry: () {
+                    ref.invalidate(employeeDirectoryProvider);
+                    ref.invalidate(employeesPagedProvider);
+                  },
                 ),
-                data: (employees) {
+                data: (paged) {
+                  final employees = paged.items;
                   if (employees.isEmpty) {
                     return EmptyStateView(
                       icon: Icons.badge_outlined,
@@ -309,10 +318,43 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                       ),
                     );
                   }
+                  final extraRow = (paged.hasMore || paged.loadMoreError != null)
+                      ? 1
+                      : 0;
                   return ListView.separated(
-                    itemCount: employees.length,
+                    itemCount: employees.length + extraRow,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, idx) {
+                      if (idx >= employees.length) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              children: [
+                                if (paged.loadMoreError != null)
+                                  InlineErrorBanner(
+                                    message: paged.loadMoreError!,
+                                  ),
+                                OutlinedButton(
+                                  key: const Key('employees_load_more_button'),
+                                  onPressed: paged.isLoadingMore
+                                      ? null
+                                      : () => ref
+                                            .read(
+                                              employeesPagedProvider.notifier,
+                                            )
+                                            .loadMore(),
+                                  child: Text(
+                                    paged.isLoadingMore
+                                        ? 'Loading...'
+                                        : 'Load more (${employees.length} of ${paged.totalElements})',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
                       final emp = employees[idx];
                       return _EmployeeTile(
                         employee: emp,

@@ -82,7 +82,7 @@ public class NotificationService {
     }
 
     @Transactional
-    public void createIdempotent(
+    public boolean createIdempotent(
         UUID outboxEventId,
         UUID userId,
         UUID projectId,
@@ -92,7 +92,7 @@ public class NotificationService {
         String linkRoute
     ) {
         Instant now = clock.instant();
-        jdbcTemplate.update(
+        int inserted = jdbcTemplate.update(
             """
             INSERT INTO notifications (id, user_id, project_id, kind, title, body, link_route, outbox_event_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -108,6 +108,74 @@ public class NotificationService {
             outboxEventId,
             Timestamp.from(now)
         );
+        return inserted > 0;
+    }
+
+    @Transactional
+    public boolean upsertBatchedChatNotification(
+        UUID outboxEventId,
+        UUID userId,
+        UUID projectId,
+        UUID roomId,
+        String roomName,
+        String senderName,
+        String bodyPreview
+    ) {
+        String linkRoute = "/chats/" + roomId;
+        Integer alreadyProcessed = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM notifications WHERE outbox_event_id = ? AND user_id = ?",
+            Integer.class,
+            outboxEventId,
+            userId
+        );
+        if (alreadyProcessed != null && alreadyProcessed > 0) {
+            return false;
+        }
+
+        Instant now = clock.instant();
+        String body = senderName + ": " + bodyPreview;
+        int updated = jdbcTemplate.update(
+            """
+            UPDATE notifications
+               SET title = ?,
+                   body = ?,
+                   outbox_event_id = ?,
+                   created_at = ?
+             WHERE id = (
+                 SELECT id
+                   FROM notifications
+                  WHERE user_id = ?
+                    AND link_route = ?
+                    AND kind = 'CHAT_MESSAGE'
+                    AND read_at IS NULL
+                  ORDER BY created_at DESC
+                  LIMIT 1
+             )
+            """,
+            truncate("New messages in " + roomName),
+            body,
+            outboxEventId,
+            Timestamp.from(now),
+            userId,
+            linkRoute
+        );
+        if (updated > 0) {
+            return true;
+        }
+
+        return createIdempotent(
+            outboxEventId,
+            userId,
+            projectId,
+            "CHAT_MESSAGE",
+            truncate("New message in " + roomName),
+            body,
+            linkRoute
+        );
+    }
+
+    private static String truncate(String s) {
+        return s.length() <= 200 ? s : s.substring(0, 200);
     }
 
     private static NotificationDtos.NotificationResponse toDto(NotificationEntity e) {

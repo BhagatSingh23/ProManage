@@ -264,8 +264,39 @@ class _GithubConfigViewState extends ConsumerState<GithubConfigView> {
         onRetry: () => ref.read(githubConnectionsProvider.notifier).reload(),
       ),
       data: (connections) {
+        final unreadable = connections
+            .where((connection) => connection.secretUnreadable)
+            .toList();
         return Column(
           children: [
+            if (unreadable.isNotEmpty)
+              Container(
+                key: const Key('github_secret_unreadable_banner'),
+                width: double.infinity,
+                color: theme.colorScheme.errorContainer,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.key_off,
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'GitHub secrets cannot be read: the encryption key does not match this '
+                        'database. Webhooks are rejected for '
+                        '${unreadable.map((c) => c.name).join(', ')}. '
+                        'Rotate each secret to restore them.',
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
@@ -407,7 +438,9 @@ class _ConnectionCard extends ConsumerWidget {
             ),
             title: Text(connection.name),
             subtitle: Text(
-              '${connection.status} • ${connection.webhookPath}',
+              connection.secretUnreadable
+                  ? '${connection.status} • secret unreadable • rotate the secret'
+                  : '${connection.status} • ${connection.webhookPath}',
               overflow: TextOverflow.ellipsis,
             ),
             trailing: Icon(selected ? Icons.expand_less : Icons.expand_more),

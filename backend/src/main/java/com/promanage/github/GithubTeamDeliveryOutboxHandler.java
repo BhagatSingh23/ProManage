@@ -8,9 +8,17 @@ import com.promanage.chat.ChatRoomStatus;
 import com.promanage.common.outbox.OutboxEventHandler;
 import com.promanage.common.outbox.OutboxEventRecord;
 import com.promanage.common.outbox.OutboxEventType;
+import com.promanage.notification.NotificationService;
+import com.promanage.notification.PushNotificationPayload;
+import com.promanage.notification.PushSender;
 import com.promanage.team.TeamEntity;
+import com.promanage.team.TeamMembershipEntity;
+import com.promanage.team.TeamMembershipRepository;
+import com.promanage.team.TeamMembershipStatus;
 import com.promanage.team.TeamRepository;
 import com.promanage.team.TeamStatus;
+import com.promanage.user.EmployeeEntity;
+import com.promanage.user.EmployeeRepository;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -39,6 +47,10 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
     private final GithubTeamDeliveryChatService chatService;
     private final GithubActivityService activityService;
     private final GithubTeamDeliveryFailureRecorder failureRecorder;
+    private final TeamMembershipRepository membershipRepository;
+    private final EmployeeRepository employeeRepository;
+    private final NotificationService notificationService;
+    private final PushSender pushSender;
     private final ObjectMapper objectMapper;
 
     public GithubTeamDeliveryOutboxHandler(
@@ -50,6 +62,10 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
         GithubTeamDeliveryChatService chatService,
         GithubActivityService activityService,
         GithubTeamDeliveryFailureRecorder failureRecorder,
+        TeamMembershipRepository membershipRepository,
+        EmployeeRepository employeeRepository,
+        NotificationService notificationService,
+        PushSender pushSender,
         ObjectMapper objectMapper
     ) {
         this.deliveryRepository = deliveryRepository;
@@ -60,6 +76,10 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
         this.chatService = chatService;
         this.activityService = activityService;
         this.failureRecorder = failureRecorder;
+        this.membershipRepository = membershipRepository;
+        this.employeeRepository = employeeRepository;
+        this.notificationService = notificationService;
+        this.pushSender = pushSender;
         this.objectMapper = objectMapper;
     }
 
@@ -85,7 +105,7 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
         }
 
         try {
-            deliver(delivery, teamId);
+            deliver(event.id(), delivery, teamId);
         } catch (RuntimeException ex) {
             int attempts = failureRecorder.record(
                 deliveryRowId,
@@ -103,7 +123,7 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
         }
     }
 
-    private void deliver(GithubDeliveryRepository.DeliveryRow delivery, UUID teamId) {
+    private void deliver(UUID outboxEventId, GithubDeliveryRepository.DeliveryRow delivery, UUID teamId) {
         TeamEntity team = teamRepository.findById(teamId)
             .orElseThrow(() -> new IllegalStateException("Team not found: " + teamId));
         if (team.getStatus() == TeamStatus.ARCHIVED) {
@@ -139,12 +159,54 @@ public class GithubTeamDeliveryOutboxHandler implements OutboxEventHandler {
 
         UUID messageId = chatService.deliver(delivery, repository, teamId, room, normalized.get());
         deliveryRepository.markTeamDelivered(deliveryId(delivery), teamId, messageId);
+        notifyTeamMembers(outboxEventId, delivery, team, normalized.get());
         log.info(
             "Delivered GitHub event to team deliveryId={} teamId={} messageId={}",
             delivery.deliveryId(),
             teamId,
             messageId
         );
+    }
+
+    private void notifyTeamMembers(
+        UUID outboxEventId,
+        GithubDeliveryRepository.DeliveryRow delivery,
+        TeamEntity team,
+        NormalizedGithubEvent event
+    ) {
+        String title = "GitHub " + event.eventName() + " in " + delivery.repoFullName();
+        if (title.length() > 200) {
+            title = title.substring(0, 200);
+        }
+        String body = event.summary();
+        String linkRoute = "/github";
+        for (TeamMembershipEntity membership :
+                membershipRepository.findByTeamIdAndStatusOrderByCreatedAtAsc(team.getId(), TeamMembershipStatus.ACTIVE)) {
+            UUID userId = employeeRepository.findById(membership.getEmployeeId())
+                .map(EmployeeEntity::getUserId)
+                .orElse(null);
+            if (userId != null) {
+                boolean created = notificationService.createIdempotent(
+                    outboxEventId,
+                    userId,
+                    delivery.projectId(),
+                    "GITHUB_ACTIVITY",
+                    title,
+                    body,
+                    linkRoute
+                );
+                if (created) {
+                    pushSender.send(new PushNotificationPayload(
+                        userId,
+                        delivery.projectId(),
+                        "GITHUB_ACTIVITY",
+                        title,
+                        body,
+                        linkRoute
+                    ));
+                }
+            }
+        }
     }
 
     private void skipArchived(

@@ -55,6 +55,7 @@ GithubConnection githubConnection({
   String id = 'conn-1',
   String name = 'ProManage',
   String status = 'ACTIVE',
+  bool secretUnreadable = false,
 }) {
   return GithubConnection(
     id: id,
@@ -62,6 +63,7 @@ GithubConnection githubConnection({
     name: name,
     status: status,
     notifyUnassignedRepoEvents: true,
+    secretUnreadable: secretUnreadable,
     webhookPath: '/api/v1/github/webhooks/$id',
     secretCreatedAt: DateTime.utc(2026, 12, 9),
     createdAt: DateTime.utc(2026, 12, 9),

@@ -1,31 +1,32 @@
 # ProManage Handoff
 
-Last updated: 2026-12-10
+## Current Status
 
-## Current State
-- **Completed:**
-  - **Phase 1:** Monorepo, Compose (`postgres`, `redis`, `mongo`, `mailpit`, `backend`), Flyway `V1__baseline.sql`, Auth/JWT/Refresh rotation, Projects, Flutter shell & Auth.
-  - **Phase 2 (a/b/c):** Employees, Teams, Hierarchy, PM transfer, Sharded Redis Streams outbox (`app.outbox.dispatcher=redis` / `postgres`), Flutter Employees/Teams/Hierarchy UI.
-  - **Phase 3 (a/b/c):** Chat reconciler, MongoDB (`messages`, `read_cursors`, `room_counters`), Chat REST API, WebSocket `/ws/chat` (`POST /api/v1/ws/ticket`, Redis pub/sub fan-out, `AFTER_COMMIT` revocation + 30s revalidation backstop, limits), Flutter Chat UI & WS client.
-- **Phase 4 (a-i, a-ii, b — complete):** GitHub connections, repositories, encrypted webhook secrets, public signed webhook ingestion (`POST /api/v1/github/webhooks/{connectionId}`), `github_deliveries` in Postgres (`@Transactional`), event routing & normalization, `GITHUB` chat messages, MongoDB `github_activity_events` feed, retention cleanup, Step A room discovery fixes, and Flutter GitHub Activity + PM Configuration UI.
-- **Phase 5a (complete):** Backend Tasks (`V5__tasks_and_notifications.sql`, `V7__task_spec_statuses.sql`), SPEC statuses (`BACKLOG`, `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `BLOCKED`, `COMPLETED`), role matrix (`PM`, `LEAD`, `SENIOR`, `ENGINEER`), optimistic locking & archived-team `409`, GitHub PR link fields, split `TaskIT` (6 tests).
-- **Phase 5b (complete):** Task notifications (`TASK_CREATED`, `TASK_ASSIGNED`, `TASK_STATUS_CHANGED`), PM-only Audit Viewer with recursive case-insensitive secret redaction, PM-only DLQ console (`AdminAuditAndOutboxDlqIT` split into 3 tests), atomic Lua `RedisLoginRateLimiter` with bounded in-process fallback (ADR 0010), and `ClientIpResolver` trusted-proxy validation.
-- **Phase 5c (complete, awaiting review):** Flutter Tasks (Board + List across all 6 SPEC statuses, role-aware controls, `409` banners, Task Detail with GitHub PR metadata), Notifications (`30s` polling + app-resume refresh, `isSafeDeepLinkRoute`, read/unread filters & mark-read), Settings/Admin (User/Project settings, Audit filters & pagination, DLQ Retry confirmation, router-level PM guards). Verified `flutter analyze` (0 issues), `flutter test` (63/63), `flutter build macos`, 3× fresh-volume `integration_test/live_macos_phase5_test.dart`, bad-signature (`401`) live DB check (`0` rows stored), and full backend `mvn -B clean verify` (173/173 Redis, 173/173 with 8 `RedisOutboxIT` skipped Postgres). Nothing new committed; `phase-2`, `phase-3b`, `phase-3c`, `phase-4`, `phase-5a`, `phase-5b` tags updated locally.
-- **Next:** Phase 6 (`docs/PHASE6-PLAN.md` awaiting approval: GitHub Actions CI, SPEC acceptance matrix, authorization matrix, security review, performance tests, remaining test splits).
+- **Completed:** Phases 1–5, 3d, 6a, 6b, 6c, the **Stage A–D Final Closure** (all functional gaps F1–F14 closed, cold-cache `GET /chats` unread batching, SPEC-scale Compose load probe, query `EXPLAIN` checks, bundled IT splits), and the 2026-12-12 **ops hardening** (stored load evidence, production rate-limit guard, GitHub key canary degrade mode).
+- **Database Migrations:** Flyway `V1`–`V8` (`V8__stage_b_tasks_notifications_and_indexes.sql`), MongoDB migrations `001`–`003`. Applied migrations `V1`–`V7` were never modified.
+- **Authorization Matrix:** `backend/src/test/resources/authorization-matrix.tsv` has **73** rows matching all **73** discovered Spring MVC endpoints (including `/api/v1/auth/change-password`, `/api/v1/auth/logout-all`, `/api/v1/ws/ticket`, `/api/v1/github/webhooks/{connectionId}`). `/ws/chat` is covered by `WsOriginHandshakeInterceptorTest` & `ChatWebSocketIT`.
 
-## Verification Commands
-- **Backend (Redis dispatcher):**
-  `cd backend && TESTCONTAINERS_RYUK_DISABLED=true mvn -B clean verify -Dapi.version=1.44`
-- **Backend (Postgres dispatcher):**
-  `cd backend && TESTCONTAINERS_RYUK_DISABLED=true mvn -B clean verify -Dapi.version=1.44 -Dapp.outbox.dispatcher=postgres`
-- **Flutter:**
-  `cd app && flutter analyze && flutter test && flutter build macos`
-- **Live Compose WebSocket:**
-  `cd deploy && docker compose up -d --wait && python3 scripts/verify-live-ws.py && docker compose down -v`
+## Verified Results (Latest Run)
 
-## Platform Scope
-- **Verified:** macOS desktop (`flutter test`, `flutter build macos`, `integration_test/live_macos_flow_test.dart`, `integration_test/live_macos_chat_test.dart`, `integration_test/live_macos_phase5_test.dart`).
-- **Unverified:** Android (including OS background/doze WebSocket lifecycle), Windows, and Linux.
+- **Backend (Redis dispatcher):** `TESTCONTAINERS_RYUK_DISABLED=true mvn -B clean verify -Dapi.version=1.44` → `Tests run: 244, Failures: 0, Errors: 0, Skipped: 0`, `BUILD SUCCESS`.
+- **Backend (Postgres dispatcher):** same command with `-Dapp.outbox.dispatcher=postgres` → `Tests run: 244, Failures: 0, Errors: 0, Skipped: 8`, `BUILD SUCCESS`.
+- **Flutter:** `flutter analyze` → `No issues found!`; `flutter test` → `118` tests passed; `flutter build macos --release` → `48.4MB`.
+- **Prod Compose & Backup/Restore:** `deploy/docker-compose.prod.yml` verified healthy with only `127.0.0.1:8080` published; `deploy/scripts/backup.sh` and `restore.sh` verified full round trip including MinIO attachment payload.
+- **SPEC-Scale Compose Load Probe:** `scripts/perf-load.py` against 200 employees / 30 teams / 60 tasks / 36 rooms (`Apple M3, 8 cores, 8 GB`): `GET /chats` p50=26.2ms / p95=64.1ms, `GET /tasks` p50=15.2ms / p95=31.7ms, `POST webhook` p50=7.9ms / p95=32.2ms (100/100 202), `outbox_events` 614/614 `DONE`.
+- **Stage 4a Closure + Performance Harness (2026-12-11):** `scripts/perf-load.py` corrected (see below) and run against live Compose with the full workload: 120 WebSocket users, 50 msg/s, 100 webhooks/min, concurrent REST, 5 minutes. Result `PASS`, exit 0: `ready=120 connect_failures=0 auth_failures=0 sync_failures=0`, `sent=15000 acks=15000`, `delivered=60000 expected=60000 lost=0 duplicates=0 error_frames={}`, fan-out p50=5.5ms / p95=16.4ms / p99=178.3ms / max=1668.4ms, outbox lag max 2.075s, `dlq_count_max=0`, webhooks 500/0, REST 1352/0. Host `Apple M3, 8 cores, 8 GB`; Docker VM 8 CPUs / 3.825 GiB. Peaks: backend 840.4 MiB / 129.7%, mongo 247.5 MiB, postgres 95.8 MiB, redis 20.6 MiB. Raw log: `docs/perf/2026-12-11-load.txt`.
+- **Ops hardening (2026-12-12):** the five-minute probe output is stored in `docs/perf/2026-12-11-load.txt` and linked from `RUNBOOK.md` section 11 (rerun steps, env overrides, never in production). `ProductionConfigValidator` now refuses the `prod` profile when login > 100/min, activation > 1000/h, ws-ticket > 600/min or chat > 600/min. A GitHub canary mismatch no longer stops the application: it logs one error, marks every connection `secret_unreadable`, shows a banner to the PM, and keeps everything else running; `APP_GITHUB_KEY_MISMATCH_STRICT=true` restores fail-fast. Procedure in `RUNBOOK.md` section 12; ADR 0015 updated.
+- **Perf probe env names:** the override property for login is `app.security.login-rate-limit.max-attempts` (`APP_SECURITY_LOGIN_RATE_LIMIT_MAX_ATTEMPTS`), not `APP_AUTH_...`. Activation and ws-ticket limits now have placeholders too: `APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_MAX/_WINDOW` and `APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_MAX/_WINDOW`. Compose defaults stay at the production values; only the probe sets the env vars.
 
-## Runbook Notes
-- **Database Migrations Are Immutable After First Deployment:** Never modify any `backend/src/main/resources/db/migration/V*.sql` file once deployed; always add a new forward migration (`V{n+1}__*.sql`).
+## Remaining Unverified / Manual Steps
+
+1. **Git Commit & Push:** Git is read-only for the assistant; commit and push your changes when ready.
+2. **Live macOS GUI Integration Tests:** Run `live_macos_phase5_test.dart` and `live_macos_chat_test.dart` in an unlocked macOS desktop session against `deploy/docker-compose.yml` (`MONGO_PORT=27018`).
+3. **Android, Windows, Linux Builds/Runtime:** `flutter emulators` reported no Android AVDs locally; run `flutter test` / `flutter build apk` / `windows` / `linux` via GitHub Actions CI (`.github/workflows/flutter-ci.yml`) or on target hosts.
+4. **Screen check:** the GitHub unreadable-secret banner, the settings form, the task date picker and the dialogs were never seen on screen. Open them once in an unlocked desktop session.
+
+## Status Summary
+
+- **Done:** every planned phase (1-5, 3d, 6a-6c), the SPEC section 11 screen audit, Stage 4a, the Stage A-D final closure (F1-F14), the five-minute performance probe (`PASS`, log in `docs/perf/2026-12-11-load.txt`), the production rate-limit guard and the GitHub key canary degrade mode. Backend `244` tests on both dispatchers, Flutter `118` tests, `flutter analyze` clean, macOS release build OK.
+- **Needs CI:** the four workflows in `.github/workflows/` have not run on GitHub runners - backend both dispatchers, Flutter macOS/Windows/Linux/Android, Gitleaks and Trivy, and the Compose smoke test.
+- **Needs a device or GUI:** Android runtime, Windows and Linux desktop runtime, and the live macOS GUI integration tests in an unlocked session; also one visual check of the new GitHub banner.
+- **Known limitations:** `PushSender` is a no-op; `JWT_SECRET` rotation has no overlap window; the GitHub encryption key cannot be rotated in place (rotate each connection secret); Android, Windows and Linux were never run locally.

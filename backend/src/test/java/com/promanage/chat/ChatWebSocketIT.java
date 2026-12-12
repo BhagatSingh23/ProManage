@@ -2,6 +2,7 @@ package com.promanage.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -426,12 +427,10 @@ class ChatWebSocketIT extends IntegrationTestSupport {
     }
 
     @Test
-    void frameSizeAndMaxSessionsPerUserLimitsAreEnforced() throws Exception {
+    void maxSessionsPerUserLimitRejectsExcessSessionWith4408() throws Exception {
         ensureProjectBootstrapped();
+        Actor eng = createAndActivateEmployee("lim-sess-" + shortTag() + "@promanage.test", "Limits Sess Eng");
 
-        Actor eng = createAndActivateEmployee("lim-" + shortTag() + "@promanage.test", "Limits Eng");
-
-        // Open maxSessionsPerUser = 3 sessions, then 4th fails with 4408
         try (TestWsClient s1 = connectAndAuth(port, issueTicket(eng.token()));
              TestWsClient s2 = connectAndAuth(port, issueTicket(eng.token()));
              TestWsClient s3 = connectAndAuth(port, issueTicket(eng.token()))) {
@@ -442,8 +441,15 @@ class ChatWebSocketIT extends IntegrationTestSupport {
                 assertThat(err.get("payload").get("code").asText()).isEqualTo("TOO_MANY_SESSIONS");
                 assertThat(s4.awaitCloseCode(3)).isEqualTo(4408);
             }
+        }
+    }
 
-            // Frame exceeding maxFrameBytes (4096) triggers 1009 close
+    @Test
+    void oversizedWebSocketFrameClosesWith1009() throws Exception {
+        ensureProjectBootstrapped();
+        Actor eng = createAndActivateEmployee("lim-frame-" + shortTag() + "@promanage.test", "Limits Frame Eng");
+
+        try (TestWsClient s1 = connectAndAuth(port, issueTicket(eng.token()))) {
             String hugeBody = "x".repeat(5000);
             s1.sendRaw(hugeBody);
             assertThat(s1.awaitCloseCode(3)).isEqualTo(1009);
@@ -451,43 +457,43 @@ class ChatWebSocketIT extends IntegrationTestSupport {
     }
 
     @Test
-    void suspendedUserOpenSocketClosedViaControlPathAndInactiveUserRejectedAtAuth() throws Exception {
+    void inactiveUserRejectedAtWebSocketAuth() throws Exception {
         ensureProjectBootstrapped();
+        Actor eng = createAndActivateEmployee("ws-inact-" + shortTag() + "@promanage.test", "WS Inactive");
+        String preSuspendTicket = issueTicket(eng.token());
 
-        Actor eng1 = createAndActivateEmployee("wssusp1-" + shortTag() + "@promanage.test", "WS Susp One");
-        Actor eng2 = createAndActivateEmployee("wssusp2-" + shortTag() + "@promanage.test", "WS Susp Two");
+        mockMvc.perform(post("/api/v1/users/{userId}/suspend", eng.userId())
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("reason", "Suspended before auth"))))
+            .andExpect(status().isOk());
+
+        try (TestWsClient ws = TestWsClient.connectRaw(port, objectMapper)) {
+            ws.send("auth", Map.of("ticket", preSuspendTicket));
+            JsonNode err = ws.awaitType("error", 3);
+            assertThat(err.get("payload").get("code").asText()).isEqualTo("UNAUTHORIZED");
+            assertThat(ws.awaitCloseCode(3)).isEqualTo(4401);
+        }
+    }
+
+    @Test
+    void suspendedUserOpenSocketClosedViaControlPath() throws Exception {
+        ensureProjectBootstrapped();
+        Actor eng = createAndActivateEmployee("wssusp1-" + shortTag() + "@promanage.test", "WS Susp One");
         UUID teamId = createTeam("WS Susp Team " + shortTag(), "ws-susp-" + shortTag(), null);
-        addTeamMember(teamId, eng1.employeeId(), "ENGINEER");
-        addTeamMember(teamId, eng2.employeeId(), "ENGINEER");
+        addTeamMember(teamId, eng.employeeId(), "ENGINEER");
         drainOutbox();
 
         UUID roomId = chatRoomRepository.findByTeamId(teamId).orElseThrow().getId();
-        String defaultTicket = issueTicket(eng1.token());
+        String defaultTicket = issueTicket(eng.token());
         Long ttlSeconds = redisTemplate.getExpire("promanage:ws:ticket:" + defaultTicket, TimeUnit.SECONDS);
         assertThat(ttlSeconds).isNotNull().isBetween(1L, 30L);
-
-        String preSuspendTicket = issueTicket(eng2.token());
 
         try (TestWsClient ws1 = connectAndAuth(port, defaultTicket)) {
             ws1.send("room.sync", Map.of("roomId", roomId.toString(), "afterSeq", 0));
             ws1.drainUntilSynced(roomId, 3);
 
-            // Suspend eng2 before auth frame -> rejected at WS auth
-            mockMvc.perform(post("/api/v1/users/{userId}/suspend", eng2.userId())
-                    .header("Authorization", "Bearer " + pmToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(objectMapper.writeValueAsString(Map.of("reason", "Suspended before auth"))))
-                .andExpect(status().isOk());
-
-            try (TestWsClient ws2 = TestWsClient.connectRaw(port, objectMapper)) {
-                ws2.send("auth", Map.of("ticket", preSuspendTicket));
-                JsonNode err = ws2.awaitType("error", 3);
-                assertThat(err.get("payload").get("code").asText()).isEqualTo("UNAUTHORIZED");
-                assertThat(ws2.awaitCloseCode(3)).isEqualTo(4401);
-            }
-
-            // Suspend eng1 while connected -> closed via control path
-            mockMvc.perform(post("/api/v1/users/{userId}/suspend", eng1.userId())
+            mockMvc.perform(post("/api/v1/users/{userId}/suspend", eng.userId())
                     .header("Authorization", "Bearer " + pmToken)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(Map.of("reason", "Suspended while connected"))))
@@ -631,7 +637,6 @@ class ChatWebSocketIT extends IntegrationTestSupport {
 
             ws.send("message.send", Map.of("roomId", roomId.toString(), "body", "Baseline msg"));
             long baselineSeq = ws.awaitType("ack", 3).get("payload").get("seq").asLong();
-            ws.awaitMessageWithBody("Baseline msg", 3);
 
             // Kill pub/sub subscribers right before publishing so live broadcast is missed
             var killRes = REDIS.execInContainer(
@@ -665,6 +670,100 @@ class ChatWebSocketIT extends IntegrationTestSupport {
             assertThat(recovered)
                 .extracting(n -> n.get("payload").get("body").asText())
                 .contains("Published during outage");
+        }
+    }
+
+    @Test
+    void chatMessageNotificationSkipsUserCurrentlyViewingRoom() throws Exception {
+        ensureProjectBootstrapped();
+
+        Actor engViewing = createAndActivateEmployee("wsfocus-view-" + shortTag() + "@promanage.test", "Eng Viewing");
+        Actor engAway = createAndActivateEmployee("wsfocus-away-" + shortTag() + "@promanage.test", "Eng Away");
+        UUID teamId = createTeam("WS Focus Team " + shortTag(), "ws-focus-" + shortTag(), null);
+        addTeamMember(teamId, engViewing.employeeId(), "ENGINEER");
+        addTeamMember(teamId, engAway.employeeId(), "ENGINEER");
+        drainOutbox();
+
+        UUID roomId = chatRoomRepository.findByTeamId(teamId).orElseThrow().getId();
+
+        try (TestWsClient ws = connectAndAuth(port, issueTicket(engViewing.token()))) {
+            ws.send("room.focus", Map.of("roomId", roomId.toString()));
+            ws.send("room.sync", Map.of("roomId", roomId.toString(), "afterSeq", 0));
+            ws.drainUntilSynced(roomId, 3);
+
+            mockMvc.perform(post("/api/v1/chats/{roomId}/messages", roomId)
+                    .header("Authorization", "Bearer " + pmToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("body", "Hi while viewing"))))
+                .andExpect(status().isCreated());
+            drainOutbox();
+
+            MvcResult viewingRes = mockMvc.perform(get("/api/v1/notifications?unreadOnly=true")
+                    .header("Authorization", "Bearer " + engViewing.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+            JsonNode viewingItems = objectMapper.readTree(viewingRes.getResponse().getContentAsString()).get("items");
+            assertThat(viewingItems.toString()).doesNotContain("CHAT_MESSAGE");
+
+            MvcResult awayRes = mockMvc.perform(get("/api/v1/notifications?unreadOnly=true")
+                    .header("Authorization", "Bearer " + engAway.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+            JsonNode awayItems = objectMapper.readTree(awayRes.getResponse().getContentAsString()).get("items");
+            assertThat(awayItems.toString()).contains("CHAT_MESSAGE");
+        }
+    }
+
+    @Test
+    void roomFocusSuppressesNotificationAcrossTwoContexts() throws Exception {
+        ensureProjectBootstrapped();
+
+        Actor engViewingOnCtx2 = createAndActivateEmployee("wsfocus-ctx2-" + shortTag() + "@promanage.test", "Eng Ctx2");
+        UUID teamId = createTeam("WS Focus Ctx2 " + shortTag(), "ws-focus-ctx2-" + shortTag(), null);
+        addTeamMember(teamId, engViewingOnCtx2.employeeId(), "ENGINEER");
+        drainOutbox();
+
+        UUID roomId = chatRoomRepository.findByTeamId(teamId).orElseThrow().getId();
+
+        try (ConfigurableApplicationContext ctx2 = new SpringApplicationBuilder(ProManageApplication.class)
+                .profiles("test")
+                .run(
+                    "--server.port=0",
+                    "--spring.task.scheduling.enabled=false",
+                    "--app.bootstrap.pm-email=",
+                    "--spring.datasource.url=" + DB_URL,
+                    "--spring.datasource.username=" + APP_USER,
+                    "--spring.datasource.password=" + APP_PASSWORD,
+                    "--spring.flyway.enabled=false",
+                    "--spring.data.redis.host=" + REDIS.getHost(),
+                    "--spring.data.redis.port=" + REDIS.getMappedPort(6379),
+                    "--spring.data.redis.password=" + REDIS_PASSWORD,
+                    "--spring.data.mongodb.uri=" + buildAppMongoUri(),
+                    "--app.outbox.dispatcher=postgres",
+                    "--app.chat.ws.pubsub-prefix=" + PUBSUB_PREFIX,
+                    "--app.chat.ws.pubsub-recovery-interval=200ms"
+                )) {
+            int port2 = Integer.parseInt(ctx2.getEnvironment().getProperty("local.server.port"));
+            try (TestWsClient wsOnCtx2 = connectAndAuth(port2, issueTicket(engViewingOnCtx2.token()))) {
+                wsOnCtx2.send("room.focus", Map.of("roomId", roomId.toString()));
+                wsOnCtx2.send("room.sync", Map.of("roomId", roomId.toString(), "afterSeq", 0));
+                wsOnCtx2.drainUntilSynced(roomId, 3);
+
+                // PM sends on Context 1; Context 1's outbox handler checks Redis focus written by Context 2
+                mockMvc.perform(post("/api/v1/chats/{roomId}/messages", roomId)
+                        .header("Authorization", "Bearer " + pmToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("body", "Cross-instance focus"))))
+                    .andExpect(status().isCreated());
+                drainOutbox();
+
+                MvcResult res = mockMvc.perform(get("/api/v1/notifications?unreadOnly=true")
+                        .header("Authorization", "Bearer " + engViewingOnCtx2.token()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+                JsonNode items = objectMapper.readTree(res.getResponse().getContentAsString()).get("items");
+                assertThat(items.toString()).doesNotContain("CHAT_MESSAGE");
+            }
         }
     }
 

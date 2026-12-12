@@ -38,6 +38,9 @@ public class GithubConnectionEntity {
     @Column(name = "notify_unassigned_repo_events", nullable = false)
     private boolean notifyUnassignedRepoEvents;
 
+    @Column(name = "secret_unreadable", nullable = false)
+    private boolean secretUnreadable;
+
     @Column(name = "created_by_user_id", nullable = false)
     private UUID createdByUserId;
 
@@ -133,5 +136,13 @@ public class GithubConnectionEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public boolean isSecretUnreadable() {
+        return secretUnreadable;
+    }
+
+    public void setSecretUnreadable(boolean secretUnreadable) {
+        this.secretUnreadable = secretUnreadable;
     }
 }

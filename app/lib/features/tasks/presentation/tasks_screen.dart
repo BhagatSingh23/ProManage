@@ -18,14 +18,26 @@ class TasksScreen extends ConsumerWidget {
     final teamsAsync = ref.watch(teamsListProvider);
     final teams = teamsAsync.value ?? const <TeamSummary>[];
     final isPm = authUser?.isPm == true;
-    final canCreateAny =
-        isPm || teams.any((t) => t.lead?.userId == authUser?.id);
+    bool canCreateInTeam(TeamSummary t) =>
+        isPm ||
+        t.lead?.userId == authUser?.id ||
+        t.myRole == 'LEAD' ||
+        t.myRole == 'SENIOR';
+    final creatableTeams = teams.where(canCreateInTeam).toList();
+    final canCreateAny = creatableTeams.isNotEmpty;
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tasks'),
         actions: [
+          IconButton(
+            key: const Key('tasks_refresh_btn'),
+            tooltip: 'Refresh tasks',
+            icon: const Icon(Icons.refresh),
+            onPressed: () =>
+                ref.read(tasksControllerProvider.notifier).loadTasks(),
+          ),
           SegmentedButton<bool>(
             segments: const [
               ButtonSegment(value: true, label: Text('Board'), icon: Icon(Icons.view_kanban_outlined)),
@@ -36,9 +48,9 @@ class TasksScreen extends ConsumerWidget {
                 ref.read(tasksControllerProvider.notifier).toggleView(s.first),
           ),
           const SizedBox(width: 8),
-          if (canCreateAny && teams.isNotEmpty)
+          if (canCreateAny)
             FilledButton.icon(
-              onPressed: () => _showCreateTaskDialog(context, ref, teams),
+              onPressed: () => _showCreateTaskDialog(context, ref, creatableTeams),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('New Task'),
             ),
@@ -115,9 +127,32 @@ class TasksScreen extends ConsumerWidget {
                 title: 'No tasks yet',
                 subtitle: 'Create a task for a team to start tracking work.',
               ),
-              _ => state.isBoardView
-                  ? _BoardView(tasks: state.tasks)
-                  : _ListView(tasks: state.tasks),
+              _ => Column(
+                  children: [
+                    Expanded(
+                      child: state.isBoardView
+                          ? _BoardView(tasks: state.tasks)
+                          : _ListView(tasks: state.tasks),
+                    ),
+                    if (state.hasMore)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: OutlinedButton(
+                          key: const Key('tasks_load_more_button'),
+                          onPressed: state.isLoadingMore
+                              ? null
+                              : () => ref
+                                    .read(tasksControllerProvider.notifier)
+                                    .loadMoreTasks(),
+                          child: Text(
+                            state.isLoadingMore
+                                ? 'Loading...'
+                                : 'Load more (${state.tasks.length} of ${state.totalElements})',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
             },
           ),
         ],
@@ -133,9 +168,11 @@ class TasksScreen extends ConsumerWidget {
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final prCtrl = TextEditingController();
+    final issueCtrl = TextEditingController();
     var selectedTeamId = teams.first.id;
     var priority = TaskPriority.medium;
     String? selectedAssigneeId;
+    DateTime? dueDate;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -195,6 +232,41 @@ class TasksScreen extends ConsumerWidget {
                       },
                     ),
                     const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('task_due_date_picker'),
+                            onPressed: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: dueDate ?? DateTime.now(),
+                                firstDate: DateTime(2000),
+                                lastDate: DateTime(2100),
+                                helpText: 'Task due date',
+                              );
+                              if (picked != null) {
+                                setState(() => dueDate = picked);
+                              }
+                            },
+                            icon: const Icon(Icons.event_outlined, size: 18),
+                            label: Text(
+                              dueDate == null
+                                  ? 'No due date'
+                                  : 'Due ${formatDueDate(dueDate!)}',
+                            ),
+                          ),
+                        ),
+                        if (dueDate != null)
+                          IconButton(
+                            key: const Key('task_due_date_clear'),
+                            tooltip: 'Clear due date',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () => setState(() => dueDate = null),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
                       key: Key(teamDetail == null ? 'assignee-loading' : 'assignee-loaded'),
                       initialValue: validAssignee,
@@ -218,6 +290,15 @@ class TasksScreen extends ConsumerWidget {
                       decoration: const InputDecoration(
                         labelText: 'GitHub PR URL (optional)',
                         hintText: 'https://github.com/org/repo/pull/1',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('task_issue_url_field'),
+                      controller: issueCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'GitHub Issue URL (optional)',
+                        hintText: 'https://github.com/org/repo/issues/1',
                       ),
                     ),
                   ],
@@ -248,6 +329,9 @@ class TasksScreen extends ConsumerWidget {
             priority: priority,
             assigneeEmployeeId: selectedAssigneeId,
             githubPrUrl: prCtrl.text.trim().isEmpty ? null : prCtrl.text.trim(),
+            githubIssueUrl:
+                issueCtrl.text.trim().isEmpty ? null : issueCtrl.text.trim(),
+            dueDate: dueDate,
           );
     }
   }
@@ -349,6 +433,17 @@ class _TaskCard extends ConsumerWidget {
                 '${task.assigneeName != null ? ' • ${task.assigneeName}' : ''}',
                 style: theme.textTheme.bodySmall,
               ),
+              if (task.dueDate != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Due ${formatDueDate(task.dueDate)}',
+                    key: Key('task_due_date_${task.id}'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 8),
               DropdownButton<TaskStatus>(
                 value: task.status,

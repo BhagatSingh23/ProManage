@@ -195,8 +195,20 @@ final githubMappingsProvider =
     });
 
 final githubTeamsProvider = FutureProvider<List<TeamSummary>>((ref) async {
-  final page = await ref
-      .read(teamApiProvider)
-      .listTeams(includeArchived: true, size: 100);
-  return page.items;
+  final api = ref.read(teamApiProvider);
+  final all = <TeamSummary>[];
+  var page = 0;
+  while (true) {
+    final res = await api.listTeams(
+      includeArchived: true,
+      page: page,
+      size: 100,
+    );
+    all.addAll(res.items);
+    if (page + 1 >= res.totalPages || res.items.isEmpty) {
+      break;
+    }
+    page++;
+  }
+  return all;
 });

@@ -22,6 +22,10 @@ abstract class TaskApi {
     TaskPriority priority = TaskPriority.medium,
     String? assigneeEmployeeId,
     String? githubPrUrl,
+    String? githubIssueUrl,
+    int? githubIssueNumber,
+    int? githubRepoId,
+    DateTime? dueDate,
   });
 
   Future<TaskItem> updateTask(
@@ -33,6 +37,11 @@ abstract class TaskApi {
     String? assigneeEmployeeId,
     bool clearAssignee = false,
     String? githubPrUrl,
+    bool clearGithubPrUrl = false,
+    String? githubIssueUrl,
+    bool clearGithubIssueUrl = false,
+    DateTime? dueDate,
+    bool clearDueDate = false,
     int? expectedVersion,
   });
 
@@ -89,6 +98,10 @@ class DioTaskApi implements TaskApi {
     TaskPriority priority = TaskPriority.medium,
     String? assigneeEmployeeId,
     String? githubPrUrl,
+    String? githubIssueUrl,
+    int? githubIssueNumber,
+    int? githubRepoId,
+    DateTime? dueDate,
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -99,6 +112,10 @@ class DioTaskApi implements TaskApi {
           'description': ?description,
           'assigneeEmployeeId': ?assigneeEmployeeId,
           'githubPrUrl': ?githubPrUrl,
+          'githubIssueUrl': ?githubIssueUrl,
+          'githubIssueNumber': ?githubIssueNumber,
+          'githubRepoId': ?githubRepoId,
+          if (dueDate != null) 'dueDate': dueDateToApiInstant(dueDate).toIso8601String(),
         },
       );
       return TaskItem.fromJson(response.data!);
@@ -117,6 +134,11 @@ class DioTaskApi implements TaskApi {
     String? assigneeEmployeeId,
     bool clearAssignee = false,
     String? githubPrUrl,
+    bool clearGithubPrUrl = false,
+    String? githubIssueUrl,
+    bool clearGithubIssueUrl = false,
+    DateTime? dueDate,
+    bool clearDueDate = false,
     int? expectedVersion,
   }) async {
     try {
@@ -130,6 +152,11 @@ class DioTaskApi implements TaskApi {
           'assigneeEmployeeId': ?assigneeEmployeeId,
           if (clearAssignee) 'clearAssignee': true,
           'githubPrUrl': ?githubPrUrl,
+          if (clearGithubPrUrl) 'clearGithubPrUrl': true,
+          'githubIssueUrl': ?githubIssueUrl,
+          if (clearGithubIssueUrl) 'clearGithubIssueUrl': true,
+          if (dueDate != null) 'dueDate': dueDateToApiInstant(dueDate).toIso8601String(),
+          if (clearDueDate) 'clearDueDate': true,
           'expectedVersion': ?expectedVersion,
         },
       );

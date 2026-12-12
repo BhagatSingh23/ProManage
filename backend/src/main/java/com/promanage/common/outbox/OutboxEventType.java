@@ -25,6 +25,7 @@ public final class OutboxEventType {
 
     // Phase 3: Chat
     public static final String CHAT_SYSTEM_MESSAGE = "CHAT_SYSTEM_MESSAGE";
+    public static final String CHAT_MESSAGE_SENT = "CHAT_MESSAGE_SENT";
 
     // Phase 4: GitHub
     public static final String GITHUB_DELIVERY_RECEIVED = "GITHUB_DELIVERY_RECEIVED";

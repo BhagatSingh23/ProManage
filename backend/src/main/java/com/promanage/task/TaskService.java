@@ -130,7 +130,9 @@ public class TaskService {
         }
 
         EmployeeEntity assignee = validateAssignee(team.getId(), req.assigneeEmployeeId());
-        String prUrl = validateGithubPrUrl(req.githubPrUrl());
+        String prUrl = validateGithubUrl(req.githubPrUrl(), "GitHub PR URL");
+        String issueUrl = validateGithubUrl(req.githubIssueUrl(), "GitHub Issue URL");
+        Integer issueNumber = resolveGithubIssueNumber(issueUrl, req.githubIssueNumber());
         Instant now = clock.instant();
 
         TaskEntity task = new TaskEntity();
@@ -144,6 +146,9 @@ public class TaskService {
         task.setAssigneeEmployeeId(assignee == null ? null : assignee.getId());
         task.setCreatedByUserId(actor.userId());
         task.setGithubPrUrl(prUrl);
+        task.setGithubIssueUrl(issueUrl);
+        task.setGithubIssueNumber(issueNumber);
+        task.setGithubRepoId(req.githubRepoId());
         task.setDueDate(req.dueDate());
         task.setCreatedAt(now);
         task.setUpdatedAt(now);
@@ -241,7 +246,26 @@ public class TaskService {
         if (Boolean.TRUE.equals(req.clearGithubPrUrl())) {
             task.setGithubPrUrl(null);
         } else if (req.githubPrUrl() != null) {
-            task.setGithubPrUrl(validateGithubPrUrl(req.githubPrUrl()));
+            task.setGithubPrUrl(validateGithubUrl(req.githubPrUrl(), "GitHub PR URL"));
+        }
+        if (Boolean.TRUE.equals(req.clearGithubIssueUrl())) {
+            task.setGithubIssueUrl(null);
+            task.setGithubIssueNumber(null);
+            task.setGithubRepoId(null);
+        } else if (req.githubIssueUrl() != null) {
+            String issueUrl = validateGithubUrl(req.githubIssueUrl(), "GitHub Issue URL");
+            task.setGithubIssueUrl(issueUrl);
+            task.setGithubIssueNumber(resolveGithubIssueNumber(issueUrl, req.githubIssueNumber()));
+            if (req.githubRepoId() != null) {
+                task.setGithubRepoId(req.githubRepoId());
+            }
+        } else {
+            if (req.githubIssueNumber() != null) {
+                task.setGithubIssueNumber(req.githubIssueNumber());
+            }
+            if (req.githubRepoId() != null) {
+                task.setGithubRepoId(req.githubRepoId());
+            }
         }
         if (Boolean.TRUE.equals(req.clearDueDate())) {
             task.setDueDate(null);
@@ -366,6 +390,10 @@ public class TaskService {
             || Boolean.TRUE.equals(req.clearAssignee())
             || req.githubPrUrl() != null
             || Boolean.TRUE.equals(req.clearGithubPrUrl())
+            || req.githubIssueUrl() != null
+            || Boolean.TRUE.equals(req.clearGithubIssueUrl())
+            || req.githubIssueNumber() != null
+            || req.githubRepoId() != null
             || req.dueDate() != null
             || Boolean.TRUE.equals(req.clearDueDate());
         if (editsOtherFields) {
@@ -427,7 +455,7 @@ public class TaskService {
         return emp;
     }
 
-    private static String validateGithubPrUrl(String raw) {
+    private static String validateGithubUrl(String raw, String fieldLabel) {
         if (!StringUtils.hasText(raw)) {
             return null;
         }
@@ -437,10 +465,44 @@ public class TaskService {
                 HttpStatus.BAD_REQUEST,
                 "about:blank",
                 "Invalid GitHub URL",
-                "GitHub PR URL must start with https://github.com/."
+                fieldLabel + " must start with https://github.com/."
             );
         }
         return trimmed;
+    }
+
+    private static Integer resolveGithubIssueNumber(String issueUrl, Integer explicitNumber) {
+        if (explicitNumber != null) {
+            if (explicitNumber <= 0) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "about:blank",
+                    "Invalid GitHub Issue Number",
+                    "GitHub issue number must be positive."
+                );
+            }
+            return explicitNumber;
+        }
+        if (issueUrl == null) {
+            return null;
+        }
+        int idx = issueUrl.indexOf("/issues/");
+        if (idx < 0) {
+            return null;
+        }
+        String tail = issueUrl.substring(idx + "/issues/".length());
+        int end = 0;
+        while (end < tail.length() && Character.isDigit(tail.charAt(end))) {
+            end++;
+        }
+        if (end == 0) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(tail.substring(0, end));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private Map<String, Object> buildOutboxPayload(TaskEntity task, UUID actorUserId) {
@@ -488,6 +550,9 @@ public class TaskService {
                 t.getAssigneeEmployeeId() == null ? null : empNames.get(t.getAssigneeEmployeeId()),
                 t.getCreatedByUserId(),
                 t.getGithubPrUrl(),
+                t.getGithubIssueUrl(),
+                t.getGithubIssueNumber(),
+                t.getGithubRepoId(),
                 t.getDueDate(),
                 t.getVersion(),
                 t.getCreatedAt(),

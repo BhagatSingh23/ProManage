@@ -34,6 +34,22 @@ class CurrentProjectNotifier extends AsyncNotifier<ProjectSummary?> {
     return created;
   }
 
+  Future<ProjectSummary> updateProject({
+    String? name,
+    String? description,
+    bool clearDescription = false,
+  }) async {
+    final updated = await ref
+        .read(projectApiProvider)
+        .updateCurrentProject(
+          name: name,
+          description: description,
+          clearDescription: clearDescription,
+        );
+    state = AsyncData(updated);
+    return updated;
+  }
+
   Future<ProjectSummary> transferPm(String targetEmployeeId) async {
     final updated = await ref
         .read(projectApiProvider)

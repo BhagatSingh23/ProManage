@@ -1,0 +1,39 @@
+# Production profile. Every secret is supplied by the environment; there are no defaults.
+# Startup fails (ProductionConfigValidator) when a secret is blank or still a dev default.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+server:
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:framework}
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+  tomcat:
+    max-http-form-post-size: 2MB
+    max-swallow-size: 2MB
+
+management:
+  endpoint:
+    health:
+      show-details: never
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    root: INFO
+    com.promanage: INFO
+    org.springframework.web: WARN
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+  github:
+    secret-encryption-key: ${APP_GITHUB_SECRET_ENCRYPTION_KEY:}

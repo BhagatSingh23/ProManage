@@ -46,6 +46,15 @@ public class TaskEntity {
     @Column(name = "github_pr_url", length = 500)
     private String githubPrUrl;
 
+    @Column(name = "github_issue_url", length = 500)
+    private String githubIssueUrl;
+
+    @Column(name = "github_issue_number")
+    private Integer githubIssueNumber;
+
+    @Column(name = "github_repo_id")
+    private Long githubRepoId;
+
     @Column(name = "due_date")
     private Instant dueDate;
 
@@ -137,6 +146,30 @@ public class TaskEntity {
 
     public void setGithubPrUrl(String githubPrUrl) {
         this.githubPrUrl = githubPrUrl;
+    }
+
+    public String getGithubIssueUrl() {
+        return githubIssueUrl;
+    }
+
+    public void setGithubIssueUrl(String githubIssueUrl) {
+        this.githubIssueUrl = githubIssueUrl;
+    }
+
+    public Integer getGithubIssueNumber() {
+        return githubIssueNumber;
+    }
+
+    public void setGithubIssueNumber(Integer githubIssueNumber) {
+        this.githubIssueNumber = githubIssueNumber;
+    }
+
+    public Long getGithubRepoId() {
+        return githubRepoId;
+    }
+
+    public void setGithubRepoId(Long githubRepoId) {
+        this.githubRepoId = githubRepoId;
     }
 
     public Instant getDueDate() {

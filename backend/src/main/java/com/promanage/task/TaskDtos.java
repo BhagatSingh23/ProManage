@@ -19,6 +19,10 @@ public final class TaskDtos {
         UUID assigneeEmployeeId,
         @Size(max = 500, message = "GitHub PR URL must be at most 500 characters.")
         String githubPrUrl,
+        @Size(max = 500, message = "GitHub Issue URL must be at most 500 characters.")
+        String githubIssueUrl,
+        Integer githubIssueNumber,
+        Long githubRepoId,
         Instant dueDate
     ) {}
 
@@ -34,6 +38,11 @@ public final class TaskDtos {
         @Size(max = 500, message = "GitHub PR URL must be at most 500 characters.")
         String githubPrUrl,
         Boolean clearGithubPrUrl,
+        @Size(max = 500, message = "GitHub Issue URL must be at most 500 characters.")
+        String githubIssueUrl,
+        Boolean clearGithubIssueUrl,
+        Integer githubIssueNumber,
+        Long githubRepoId,
         Instant dueDate,
         Boolean clearDueDate,
         Long expectedVersion
@@ -52,6 +61,9 @@ public final class TaskDtos {
         String assigneeName,
         UUID createdByUserId,
         String githubPrUrl,
+        String githubIssueUrl,
+        Integer githubIssueNumber,
+        Long githubRepoId,
         Instant dueDate,
         long version,
         Instant createdAt,

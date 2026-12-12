@@ -413,22 +413,17 @@ class TeamAndHierarchyIT extends IntegrationTestSupport {
     }
 
     @Test
-    void soleLeadRemovalGuardAndAtomicMemberTransfer() throws Exception {
-        String lead1 = createAndActivateEmployee("sole-l1@promanage.test", "Sole Lead 1", "sole-l1");
-        String rep1 = createAndActivateEmployee("sole-r1@promanage.test", "Replacement 1", "sole-r1");
-        String rep2 = createAndActivateEmployee("sole-r2@promanage.test", "Replacement 2", "sole-r2");
-        String devAccess = login("sole-r1@promanage.test", "EmpStrongPass123!").get("accessToken").asText();
+    void soleLeadRemovalGuardBlocksUntilReplacementProvided() throws Exception {
+        String lead1 = createAndActivateEmployee("sole-g-l1@promanage.test", "Sole Guard Lead", "sole-g-l1");
+        String rep1 = createAndActivateEmployee("sole-g-r1@promanage.test", "Sole Guard Rep", "sole-g-r1");
+        String teamFromId = createTeam("Guard From", "guard-from", lead1);
+        String teamToId = createTeam("Guard To", "guard-to", null);
 
-        String teamFromId = createTeam("Transfer From", "transfer-from", lead1);
-        String teamToId = createTeam("Transfer To", "transfer-to", null);
-
-        // Removing sole lead without replacement -> 409
         mockMvc.perform(delete("/api/v1/teams/" + teamFromId + "/members/" + lead1)
                 .header("Authorization", "Bearer " + pmAccess))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.type").value("https://promanage.dev/problems/sole-lead-replacement-required"));
 
-        // Transferring sole lead without replacementLeadEmployeeId -> 409
         mockMvc.perform(post("/api/v1/teams/transfer-member")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -440,6 +435,25 @@ class TeamAndHierarchyIT extends IntegrationTestSupport {
                 ))))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.type").value("https://promanage.dev/problems/sole-lead-replacement-required"));
+
+        // Removing with replacement promotes replacement atomically
+        mockMvc.perform(delete("/api/v1/teams/" + teamFromId + "/members/" + lead1 + "?replacementEmployeeId=" + rep1)
+                .header("Authorization", "Bearer " + pmAccess))
+            .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/teams/" + teamFromId)
+                .header("Authorization", "Bearer " + pmAccess))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lead.employeeId").value(rep1));
+    }
+
+    @Test
+    void atomicMemberTransferRequiresPmAndMovesSoleLeadWithReplacement() throws Exception {
+        String lead1 = createAndActivateEmployee("sole-l1@promanage.test", "Sole Lead 1", "sole-l1");
+        String rep1 = createAndActivateEmployee("sole-r1@promanage.test", "Replacement 1", "sole-r1");
+        String devAccess = login("sole-r1@promanage.test", "EmpStrongPass123!").get("accessToken").asText();
+
+        String teamFromId = createTeam("Transfer From", "transfer-from", lead1);
+        String teamToId = createTeam("Transfer To", "transfer-to", null);
 
         // Non-PM cannot transfer -> 403
         mockMvc.perform(post("/api/v1/teams/transfer-member")
@@ -454,8 +468,7 @@ class TeamAndHierarchyIT extends IntegrationTestSupport {
                 ))))
             .andExpect(status().isForbidden());
 
-        // Atomic transfer of sole lead WITH replacementLeadEmployeeId succeeds:
-        // lead1 moves to teamTo as SENIOR, rep1 becomes LEAD of teamFrom
+        // Atomic transfer of sole lead WITH replacementLeadEmployeeId succeeds
         mockMvc.perform(post("/api/v1/teams/transfer-member")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -473,16 +486,6 @@ class TeamAndHierarchyIT extends IntegrationTestSupport {
                 .header("Authorization", "Bearer " + pmAccess))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.lead.employeeId").value(rep1));
-
-        // Direct removal of sole lead WITH replacementEmployeeId promotes/adds rep2 atomically
-        mockMvc.perform(delete("/api/v1/teams/" + teamFromId + "/members/" + rep1 + "?replacementEmployeeId=" + rep2)
-                .header("Authorization", "Bearer " + pmAccess))
-            .andExpect(status().isNoContent());
-
-        mockMvc.perform(get("/api/v1/teams/" + teamFromId)
-                .header("Authorization", "Bearer " + pmAccess))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.lead.employeeId").value(rep2));
     }
 
     @Test

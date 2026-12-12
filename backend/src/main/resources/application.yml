@@ -84,8 +84,15 @@ app:
       activation-ttl: 24h
       password-reset-ttl: 1h
     login-rate-limit:
-      max-attempts: 10
-      window: 1m
+      max-attempts: ${APP_SECURITY_LOGIN_RATE_LIMIT_MAX_ATTEMPTS:10}
+      window: ${APP_SECURITY_LOGIN_RATE_LIMIT_WINDOW:1m}
+    endpoint-rate-limits:
+      activate:
+        max: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_MAX:20}
+        window: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_WINDOW:1h}
+      ws-ticket:
+        max: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_MAX:30}
+        window: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_WINDOW:1m}
   bootstrap:
     pm-email: ${BOOTSTRAP_PM_EMAIL:}
     pm-full-name: ${BOOTSTRAP_PM_FULL_NAME:Project Manager}
@@ -122,6 +129,7 @@ app:
     retention-cleanup-interval: ${APP_GITHUB_RETENTION_CLEANUP_INTERVAL:1h}
     ingest-sweep-interval: ${APP_GITHUB_INGEST_SWEEP_INTERVAL:60s}
     ingest-stale-timeout: ${APP_GITHUB_INGEST_STALE_TIMEOUT:2m}
+    key-mismatch-strict: ${APP_GITHUB_KEY_MISMATCH_STRICT:false}
     webhook:
       max-payload-bytes: ${APP_GITHUB_WEBHOOK_MAX_PAYLOAD_BYTES:5242880}
       rate-limit:
@@ -149,3 +157,20 @@ app:
       send-buffer-size-limit: 524288
       pubsub-prefix: promanage:chat:ws
       pubsub-recovery-interval: 1s
+  storage:
+    minio:
+      enabled: ${MINIO_ENABLED:false}
+      endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+      presign-endpoint: ${MINIO_PRESIGN_ENDPOINT:http://127.0.0.1:9000}
+      access-key: ${MINIO_ACCESS_KEY:}
+      secret-key: ${MINIO_SECRET_KEY:}
+      bucket: ${MINIO_BUCKET:promanage-attachments}
+      region: ${MINIO_REGION:us-east-1}
+      presign-put-ttl: 10m
+      presign-get-ttl: 5m
+      max-file-bytes: 10485760
+      abandoned-upload-ttl: 2h
+      cleanup-interval: 15m
+  notifications:
+    push:
+      enabled: ${APP_NOTIFICATIONS_PUSH_ENABLED:false}

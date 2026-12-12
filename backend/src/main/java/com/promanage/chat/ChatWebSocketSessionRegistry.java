@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -50,6 +51,8 @@ public class ChatWebSocketSessionRegistry {
         private volatile boolean authenticated;
         private volatile Instant lastInboundActivityAt;
         private volatile ScheduledFuture<?> authTimeoutTask;
+        private volatile UUID focusedRoomId;
+        private volatile boolean focusReported;
 
         WsSessionState(WebSocketSession rawSession, int sendTimeLimitMs, int sendBufferSizeLimit, Instant now) {
             this.sessionId = rawSession.getId();
@@ -98,6 +101,22 @@ public class ChatWebSocketSessionRegistry {
             return subscribedRooms;
         }
 
+        public UUID getFocusedRoomId() {
+            return focusedRoomId;
+        }
+
+        public void setFocusedRoom(UUID roomId) {
+            this.focusReported = true;
+            this.focusedRoomId = roomId;
+        }
+
+        public boolean isViewingRoom(UUID roomId) {
+            if (focusReported) {
+                return roomId.equals(focusedRoomId);
+            }
+            return subscribedRooms.contains(roomId);
+        }
+
         public void setAuthTimeoutTask(ScheduledFuture<?> authTimeoutTask) {
             this.authTimeoutTask = authTimeoutTask;
         }
@@ -116,6 +135,7 @@ public class ChatWebSocketSessionRegistry {
 
     private final JdbcTemplate jdbcTemplate;
     private final MongoTemplate mongoTemplate;
+    private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final AppProperties properties;
     private final Clock clock;
@@ -123,12 +143,14 @@ public class ChatWebSocketSessionRegistry {
     public ChatWebSocketSessionRegistry(
         JdbcTemplate jdbcTemplate,
         MongoTemplate mongoTemplate,
+        StringRedisTemplate redisTemplate,
         ObjectMapper objectMapper,
         AppProperties properties,
         Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.mongoTemplate = mongoTemplate;
+        this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.clock = clock;
@@ -198,6 +220,69 @@ public class ChatWebSocketSessionRegistry {
             }
         }
         state.getSubscribedRooms().clear();
+        UUID oldFocus = state.getFocusedRoomId();
+        state.setFocusedRoom(null);
+        if (userId != null && oldFocus != null && !isViewingLocally(userId, oldFocus)) {
+            deleteFocusKey(userId, oldFocus);
+        }
+    }
+
+    public void setFocusedRoom(WsSessionState state, UUID roomId) {
+        UUID userId = state.getUserId();
+        UUID oldFocus = state.getFocusedRoomId();
+        state.setFocusedRoom(roomId);
+        if (userId == null) {
+            return;
+        }
+        if (oldFocus != null && !oldFocus.equals(roomId) && !isViewingLocally(userId, oldFocus)) {
+            deleteFocusKey(userId, oldFocus);
+        }
+        if (roomId != null) {
+            try {
+                redisTemplate.opsForValue().set(focusKey(userId, roomId), "1", Duration.ofSeconds(90));
+            } catch (Exception ex) {
+                log.debug("Failed to write room.focus to Redis: {}", ex.getMessage());
+            }
+        }
+    }
+
+    public boolean isUserViewingRoom(UUID userId, UUID roomId) {
+        if (userId == null || roomId == null) {
+            return false;
+        }
+        try {
+            if (Boolean.TRUE.equals(redisTemplate.hasKey(focusKey(userId, roomId)))) {
+                return true;
+            }
+        } catch (Exception ex) {
+            log.debug("Failed to read room.focus from Redis: {}", ex.getMessage());
+        }
+        return isViewingLocally(userId, roomId);
+    }
+
+    private boolean isViewingLocally(UUID userId, UUID roomId) {
+        Set<WsSessionState> userSessions = sessionsByUser.get(userId);
+        if (userSessions == null || userSessions.isEmpty()) {
+            return false;
+        }
+        for (WsSessionState state : userSessions) {
+            if (state.isViewingRoom(roomId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String focusKey(UUID userId, UUID roomId) {
+        return properties.getChat().getWs().getPubsubPrefix() + ":focus:" + userId + ":" + roomId;
+    }
+
+    private void deleteFocusKey(UUID userId, UUID roomId) {
+        try {
+            redisTemplate.delete(focusKey(userId, roomId));
+        } catch (Exception ex) {
+            log.debug("Failed to delete room.focus from Redis: {}", ex.getMessage());
+        }
     }
 
     public void subscribe(WsSessionState state, UUID roomId) {

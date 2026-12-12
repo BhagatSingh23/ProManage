@@ -93,7 +93,7 @@ class EmployeeLifecycleIT extends IntegrationTestSupport {
     }
 
     @Test
-    void createUnlinkedEmployeeAndInviteSeparatelyAndViaWrapper() throws Exception {
+    void createUnlinkedEmployeeAndInviteSeparately() throws Exception {
         // 1) POST /employees creates UNINVITED without user account
         MvcResult createRes = mockMvc.perform(post("/api/v1/employees")
                 .header("Authorization", "Bearer " + pmAccess)
@@ -133,7 +133,12 @@ class EmployeeLifecycleIT extends IntegrationTestSupport {
                 .header("Authorization", "Bearer " + pmAccess))
             .andExpect(status().isConflict());
 
-        // 3) POST /users/invite wrapper creates + invites in one call
+        drainOutbox();
+        assertThat(emailSender.latestTokenFor("uninvited@promanage.test")).isPresent();
+    }
+
+    @Test
+    void usersInviteWrapperCreatesAndInvitesInOneCall() throws Exception {
         mockMvc.perform(post("/api/v1/users/invite")
                 .header("Authorization", "Bearer " + pmAccess)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -149,7 +154,6 @@ class EmployeeLifecycleIT extends IntegrationTestSupport {
             .andExpect(jsonPath("$.status").value("PENDING_ACTIVATION"));
 
         drainOutbox();
-        assertThat(emailSender.latestTokenFor("uninvited@promanage.test")).isPresent();
         assertThat(emailSender.latestTokenFor("wrapper@promanage.test")).isPresent();
     }
 

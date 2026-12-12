@@ -12,6 +12,8 @@ public class AppProperties {
     private Outbox outbox = new Outbox();
     private Chat chat = new Chat();
     private Github github = new Github();
+    private Storage storage = new Storage();
+    private Notifications notifications = new Notifications();
 
     public Security getSecurity() {
         return security;
@@ -70,7 +72,16 @@ public class AppProperties {
         private Duration retentionCleanupInterval = Duration.ofHours(1);
         private Duration ingestSweepInterval = Duration.ofSeconds(60);
         private Duration ingestStaleTimeout = Duration.ofMinutes(2);
+        private boolean keyMismatchStrict = false;
         private Webhook webhook = new Webhook();
+
+        public boolean isKeyMismatchStrict() {
+            return keyMismatchStrict;
+        }
+
+        public void setKeyMismatchStrict(boolean keyMismatchStrict) {
+            this.keyMismatchStrict = keyMismatchStrict;
+        }
 
         public String getSecretEncryptionKey() {
             return secretEncryptionKey;
@@ -192,6 +203,27 @@ public class AppProperties {
         private Tokens tokens = new Tokens();
         private LoginRateLimit loginRateLimit = new LoginRateLimit();
         private java.util.List<String> trustedProxies = java.util.List.of();
+        private java.util.Map<String, EndpointRateLimit> endpointRateLimits =
+            new java.util.LinkedHashMap<>(defaultEndpointRateLimits());
+        private String endpointRateLimitKeyPrefix = "promanage:api:ratelimit:";
+
+        public String getEndpointRateLimitKeyPrefix() {
+            return endpointRateLimitKeyPrefix;
+        }
+
+        public void setEndpointRateLimitKeyPrefix(String endpointRateLimitKeyPrefix) {
+            this.endpointRateLimitKeyPrefix = endpointRateLimitKeyPrefix;
+        }
+
+        public java.util.Map<String, EndpointRateLimit> getEndpointRateLimits() {
+            return endpointRateLimits;
+        }
+
+        public void setEndpointRateLimits(java.util.Map<String, EndpointRateLimit> endpointRateLimits) {
+            this.endpointRateLimits = endpointRateLimits == null
+                ? new java.util.LinkedHashMap<>(defaultEndpointRateLimits())
+                : endpointRateLimits;
+        }
 
         public java.util.List<String> getTrustedProxies() {
             return trustedProxies;
@@ -292,6 +324,51 @@ public class AppProperties {
 
         public void setPasswordResetTtl(Duration passwordResetTtl) {
             this.passwordResetTtl = passwordResetTtl;
+        }
+    }
+
+    /**
+     * Built-in limits for public and expensive endpoints. Values can be overridden
+     * under {@code app.security.endpoint-rate-limits.<name>}.
+     */
+    public static java.util.Map<String, EndpointRateLimit> defaultEndpointRateLimits() {
+        java.util.Map<String, EndpointRateLimit> limits = new java.util.LinkedHashMap<>();
+        limits.put("activate", new EndpointRateLimit(20, Duration.ofHours(1)));
+        limits.put("password-reset-request", new EndpointRateLimit(5, Duration.ofHours(1)));
+        limits.put("password-reset-confirm", new EndpointRateLimit(20, Duration.ofHours(1)));
+        limits.put("refresh", new EndpointRateLimit(120, Duration.ofMinutes(1)));
+        limits.put("ws-ticket", new EndpointRateLimit(30, Duration.ofMinutes(1)));
+        limits.put("chat-search", new EndpointRateLimit(60, Duration.ofMinutes(1)));
+        limits.put("attachment-presign", new EndpointRateLimit(60, Duration.ofMinutes(1)));
+        return limits;
+    }
+
+    public static class EndpointRateLimit {
+        private int max = 60;
+        private Duration window = Duration.ofMinutes(1);
+
+        public EndpointRateLimit() {
+        }
+
+        public EndpointRateLimit(int max, Duration window) {
+            this.max = max;
+            this.window = window;
+        }
+
+        public int getMax() {
+            return max;
+        }
+
+        public void setMax(int max) {
+            this.max = max;
+        }
+
+        public Duration getWindow() {
+            return window;
+        }
+
+        public void setWindow(Duration window) {
+            this.window = window;
         }
     }
 
@@ -651,6 +728,15 @@ public class AppProperties {
             private int sendBufferSizeLimit = 524288;
             private String pubsubPrefix = "promanage:chat:ws";
             private Duration pubsubRecoveryInterval = Duration.ofSeconds(1);
+            private java.util.List<String> allowedOrigins = java.util.List.of();
+
+            public java.util.List<String> getAllowedOrigins() {
+                return allowedOrigins;
+            }
+
+            public void setAllowedOrigins(java.util.List<String> allowedOrigins) {
+                this.allowedOrigins = allowedOrigins == null ? java.util.List.of() : allowedOrigins;
+            }
 
             public Duration getTicketTtl() {
                 return ticketTtl;
@@ -738,6 +824,169 @@ public class AppProperties {
 
             public void setPubsubRecoveryInterval(Duration pubsubRecoveryInterval) {
                 this.pubsubRecoveryInterval = pubsubRecoveryInterval;
+            }
+        }
+    }
+
+    public Storage getStorage() {
+        return storage;
+    }
+
+    public void setStorage(Storage storage) {
+        this.storage = storage;
+    }
+
+    public static class Storage {
+        private Minio minio = new Minio();
+
+        public Minio getMinio() {
+            return minio;
+        }
+
+        public void setMinio(Minio minio) {
+            this.minio = minio;
+        }
+
+        public static class Minio {
+            private boolean enabled = false;
+            private String endpoint = "http://127.0.0.1:9000";
+            private String presignEndpoint = "http://127.0.0.1:9000";
+            private String accessKey = "";
+            private String secretKey = "";
+            private String bucket = "promanage-attachments";
+            private String region = "us-east-1";
+            private Duration presignPutTtl = Duration.ofMinutes(10);
+            private Duration presignGetTtl = Duration.ofMinutes(5);
+            private long maxFileBytes = 10L * 1024 * 1024;
+            private Duration abandonedUploadTtl = Duration.ofHours(2);
+            private Duration cleanupInterval = Duration.ofMinutes(15);
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
+
+            public String getEndpoint() {
+                return endpoint;
+            }
+
+            public void setEndpoint(String endpoint) {
+                this.endpoint = endpoint;
+            }
+
+            public String getPresignEndpoint() {
+                return presignEndpoint;
+            }
+
+            public void setPresignEndpoint(String presignEndpoint) {
+                this.presignEndpoint = presignEndpoint;
+            }
+
+            public String getAccessKey() {
+                return accessKey;
+            }
+
+            public void setAccessKey(String accessKey) {
+                this.accessKey = accessKey;
+            }
+
+            public String getSecretKey() {
+                return secretKey;
+            }
+
+            public void setSecretKey(String secretKey) {
+                this.secretKey = secretKey;
+            }
+
+            public String getBucket() {
+                return bucket;
+            }
+
+            public void setBucket(String bucket) {
+                this.bucket = bucket;
+            }
+
+            public String getRegion() {
+                return region;
+            }
+
+            public void setRegion(String region) {
+                this.region = region;
+            }
+
+            public Duration getPresignPutTtl() {
+                return presignPutTtl;
+            }
+
+            public void setPresignPutTtl(Duration presignPutTtl) {
+                this.presignPutTtl = presignPutTtl;
+            }
+
+            public Duration getPresignGetTtl() {
+                return presignGetTtl;
+            }
+
+            public void setPresignGetTtl(Duration presignGetTtl) {
+                this.presignGetTtl = presignGetTtl;
+            }
+
+            public long getMaxFileBytes() {
+                return maxFileBytes;
+            }
+
+            public void setMaxFileBytes(long maxFileBytes) {
+                this.maxFileBytes = maxFileBytes;
+            }
+
+            public Duration getAbandonedUploadTtl() {
+                return abandonedUploadTtl;
+            }
+
+            public void setAbandonedUploadTtl(Duration abandonedUploadTtl) {
+                this.abandonedUploadTtl = abandonedUploadTtl;
+            }
+
+            public Duration getCleanupInterval() {
+                return cleanupInterval;
+            }
+
+            public void setCleanupInterval(Duration cleanupInterval) {
+                this.cleanupInterval = cleanupInterval;
+            }
+        }
+    }
+
+    public Notifications getNotifications() {
+        return notifications;
+    }
+
+    public void setNotifications(Notifications notifications) {
+        this.notifications = notifications;
+    }
+
+    public static class Notifications {
+        private Push push = new Push();
+
+        public Push getPush() {
+            return push;
+        }
+
+        public void setPush(Push push) {
+            this.push = push;
+        }
+
+        public static class Push {
+            private boolean enabled = false;
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
             }
         }
     }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:promanage_app/core/widgets/state_views.dart';
+import 'package:promanage_app/core/widgets/status_badges.dart';
 import 'package:promanage_app/features/notifications/data/notification_models.dart';
 import 'package:promanage_app/features/notifications/presentation/notification_controller.dart';
 
@@ -53,63 +54,115 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ),
         ],
       ),
-      body: switch ((state.isLoading && state.items.isEmpty, state.errorMessage)) {
-        (true, _) => const LoadingStateView(message: 'Loading notifications...'),
-        (false, final String err) when state.items.isEmpty => ErrorStateView(
-          message: err,
-          onRetry: () => ref.read(notificationsControllerProvider.notifier).load(),
-        ),
-        _ when state.items.isEmpty => const EmptyStateView(
-          icon: Icons.notifications_none,
-          title: 'No notifications',
-          subtitle: 'Task assignments and updates will appear here.',
-        ),
-        _ => ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: state.items.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, index) {
-            final n = state.items[index];
-            return Card(
-              color: n.isUnread
-                  ? theme.colorScheme.primaryContainer.withValues(alpha: 0.25)
-                  : null,
-              child: ListTile(
-                leading: Icon(
-                  n.isUnread
-                      ? Icons.notifications_active
-                      : Icons.notifications_outlined,
+      body: Column(
+        children: [
+          if (state.actionError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: InlineErrorBanner(
+                message: state.actionError!,
+                onDismiss: () => ref
+                    .read(notificationsControllerProvider.notifier)
+                    .clearActionError(),
+              ),
+            ),
+          Expanded(
+            child: switch ((
+              state.isLoading && state.items.isEmpty,
+              state.errorMessage,
+            )) {
+              (true, _) => const LoadingStateView(
+                message: 'Loading notifications...',
+              ),
+              (false, final String err) when state.items.isEmpty =>
+                ErrorStateView(
+                  message: err,
+                  onRetry: () => ref
+                      .read(notificationsControllerProvider.notifier)
+                      .load(),
                 ),
-                title: Text(
-                  n.title,
-                  style: TextStyle(
-                    fontWeight: n.isUnread ? FontWeight.w600 : FontWeight.normal,
-                  ),
-                ),
-                subtitle: Text(n.body),
-                trailing: n.isUnread
-                    ? TextButton(
-                        onPressed: () => ref
-                            .read(notificationsControllerProvider.notifier)
-                            .markRead(n.id),
-                        child: const Text('Mark read'),
-                      )
-                    : null,
-                onTap: () {
-                  if (n.isUnread) {
-                    ref
-                        .read(notificationsControllerProvider.notifier)
-                        .markRead(n.id);
+              _ when state.items.isEmpty => const EmptyStateView(
+                icon: Icons.notifications_none,
+                title: 'No notifications',
+                subtitle: 'Task assignments and updates will appear here.',
+              ),
+              _ => ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: state.items.length + (state.hasMore ? 1 : 0),
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  if (index >= state.items.length) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: OutlinedButton(
+                          key: const Key('notifications_load_more_button'),
+                          onPressed: state.isLoadingMore
+                              ? null
+                              : () => ref
+                                    .read(
+                                      notificationsControllerProvider.notifier,
+                                    )
+                                    .loadMore(),
+                          child: Text(
+                            state.isLoadingMore
+                                ? 'Loading...'
+                                : 'Load more (${state.items.length} of ${state.totalElements})',
+                          ),
+                        ),
+                      ),
+                    );
                   }
-                  if (isSafeDeepLinkRoute(n.linkRoute)) {
-                    context.go(n.linkRoute!);
-                  }
+                  final n = state.items[index];
+                  return Card(
+                    color: n.isUnread
+                        ? theme.colorScheme.primaryContainer.withValues(
+                            alpha: 0.25,
+                          )
+                        : null,
+                    child: ListTile(
+                      leading: Icon(
+                        n.isUnread
+                            ? Icons.notifications_active
+                            : Icons.notifications_outlined,
+                      ),
+                      title: Text(
+                        n.title,
+                        style: TextStyle(
+                          fontWeight: n.isUnread
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      subtitle: Text(n.body),
+                      trailing: n.isUnread
+                          ? TextButton(
+                              onPressed: () => ref
+                                  .read(
+                                    notificationsControllerProvider.notifier,
+                                  )
+                                  .markRead(n.id),
+                              child: const Text('Mark read'),
+                            )
+                          : null,
+                      onTap: () {
+                        if (n.isUnread) {
+                          ref
+                              .read(notificationsControllerProvider.notifier)
+                              .markRead(n.id);
+                        }
+                        if (isSafeDeepLinkRoute(n.linkRoute)) {
+                          context.go(n.linkRoute!);
+                        }
+                      },
+                    ),
+                  );
                 },
               ),
-            );
-          },
-        ),
-      },
+            },
+          ),
+        ],
+      ),
     );
   }
 }

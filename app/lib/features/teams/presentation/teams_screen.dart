@@ -156,6 +156,7 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
                               leadEmployeeId: selectedLeadId,
                             );
                         ref.invalidate(teamsListProvider);
+                        ref.invalidate(teamsPagedProvider);
                         ref.invalidate(hierarchyProvider);
                         if (dialogContext.mounted) {
                           Navigator.of(dialogContext).pop();
@@ -185,7 +186,7 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
     final user = ref.watch(authControllerProvider).user;
     final isPm = user?.isPm == true;
     final includeArchived = ref.watch(includeArchivedTeamsProvider);
-    final teamsAsync = ref.watch(teamsListProvider);
+    final teamsAsync = ref.watch(teamsPagedProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -200,7 +201,10 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
           const SizedBox(width: 8),
           IconButton(
             tooltip: 'Refresh',
-            onPressed: () => ref.invalidate(teamsListProvider),
+            onPressed: () {
+              ref.invalidate(teamsListProvider);
+              ref.invalidate(teamsPagedProvider);
+            },
             icon: const Icon(Icons.refresh),
           ),
           if (isPm) ...[
@@ -255,9 +259,13 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
                   message: err is ApiException
                       ? err.displayMessage
                       : err.toString(),
-                  onRetry: () => ref.invalidate(teamsListProvider),
+                  onRetry: () {
+                    ref.invalidate(teamsListProvider);
+                    ref.invalidate(teamsPagedProvider);
+                  },
                 ),
-                data: (teams) {
+                data: (paged) {
+                  final teams = paged.items;
                   if (teams.isEmpty) {
                     return EmptyStateView(
                       icon: Icons.groups_outlined,
@@ -274,10 +282,41 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
                           : null,
                     );
                   }
+                  final extraRow = (paged.hasMore || paged.loadMoreError != null)
+                      ? 1
+                      : 0;
                   return ListView.separated(
-                    itemCount: teams.length,
+                    itemCount: teams.length + extraRow,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, idx) {
+                      if (idx >= teams.length) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              children: [
+                                if (paged.loadMoreError != null)
+                                  InlineErrorBanner(
+                                    message: paged.loadMoreError!,
+                                  ),
+                                OutlinedButton(
+                                  key: const Key('teams_load_more_button'),
+                                  onPressed: paged.isLoadingMore
+                                      ? null
+                                      : () => ref
+                                            .read(teamsPagedProvider.notifier)
+                                            .loadMore(),
+                                  child: Text(
+                                    paged.isLoadingMore
+                                        ? 'Loading...'
+                                        : 'Load more (${teams.length} of ${paged.totalElements})',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
                       final team = teams[idx];
                       return _TeamCard(
                         team: team,

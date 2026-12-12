@@ -29,7 +29,19 @@ public class SecurityConfig {
     ) throws Exception {
         return http
             .csrf(AbstractHttpConfigurer::disable)
+            // CORS is closed by default: no CorsConfigurationSource is registered, so no
+            // cross-origin response headers are emitted. Native clients do not need CORS.
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .headers(headers -> headers
+                .contentTypeOptions(options -> {})
+                .frameOptions(frame -> frame.deny())
+                .referrerPolicy(referrer -> referrer.policy(
+                    org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER
+                ))
+                .httpStrictTransportSecurity(hsts -> hsts
+                    .includeSubDomains(true)
+                    .maxAgeInSeconds(31_536_000L))
+            )
             .exceptionHandling(eh -> eh
                 .authenticationEntryPoint(problemSecurityHandlers)
                 .accessDeniedHandler(problemSecurityHandlers)
@@ -49,6 +61,46 @@ public class SecurityConfig {
                     "/actuator/health/readiness",
                     "/actuator/info"
                 ).permitAll()
+                // PM-only endpoints are enforced here as well as with @PreAuthorize on the
+                // controller. The filter chain runs before request body parsing, so a
+                // non-manager gets 403 instead of a validation error (400).
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/employees",
+                    "/api/v1/github/connections",
+                    "/api/v1/github/connections/*/repositories",
+                    "/api/v1/github/repositories/*/mappings"
+                ).hasRole("PM")
+                .requestMatchers(HttpMethod.POST,
+                    "/api/v1/projects",
+                    "/api/v1/projects/current/transfer-pm",
+                    "/api/v1/employees",
+                    "/api/v1/employees/*/invite",
+                    "/api/v1/employees/*/leave",
+                    "/api/v1/users/invite",
+                    "/api/v1/users/*/suspend",
+                    "/api/v1/users/*/reactivate",
+                    "/api/v1/teams",
+                    "/api/v1/teams/*/archive",
+                    "/api/v1/teams/transfer-member",
+                    "/api/v1/github/connections",
+                    "/api/v1/github/connections/*/rotate-secret",
+                    "/api/v1/github/connections/*/repositories"
+                ).hasRole("PM")
+                .requestMatchers(HttpMethod.PATCH,
+                    "/api/v1/employees/*",
+                    "/api/v1/teams/*",
+                    "/api/v1/github/connections/*"
+                ).hasRole("PM")
+                .requestMatchers(HttpMethod.PUT,
+                    "/api/v1/teams/*/lead",
+                    "/api/v1/github/repositories/*/mappings/*"
+                ).hasRole("PM")
+                .requestMatchers(HttpMethod.DELETE,
+                    "/api/v1/github/connections/*",
+                    "/api/v1/github/repositories/*",
+                    "/api/v1/github/repositories/*/mappings/*"
+                ).hasRole("PM")
+                .requestMatchers("/api/v1/admin/**").hasRole("PM")
                 .requestMatchers("/actuator/**").hasRole("PM")
                 .requestMatchers(
                     "/v3/api-docs/**",

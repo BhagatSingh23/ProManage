@@ -53,8 +53,19 @@ class AppNotification {
 class NotificationPage {
   final List<AppNotification> items;
   final int unreadCount;
+  final int page;
+  final int totalElements;
+  final int totalPages;
 
-  const NotificationPage({required this.items, required this.unreadCount});
+  const NotificationPage({
+    required this.items,
+    required this.unreadCount,
+    this.page = 0,
+    this.totalElements = 0,
+    this.totalPages = 1,
+  });
+
+  bool get hasMore => page + 1 < totalPages;
 
   factory NotificationPage.fromJson(Map<String, dynamic> json) {
     final raw = json['items'] as List<dynamic>? ?? const [];
@@ -63,6 +74,9 @@ class NotificationPage {
           .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
           .toList(),
       unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,
+      page: (json['page'] as num?)?.toInt() ?? 0,
+      totalElements: (json['totalElements'] as num?)?.toInt() ?? raw.length,
+      totalPages: (json['totalPages'] as num?)?.toInt() ?? 1,
     );
   }
 }

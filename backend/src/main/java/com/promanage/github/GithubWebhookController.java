@@ -8,6 +8,8 @@ import com.promanage.config.AppProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/github/webhooks")
 public class GithubWebhookController {
 
+    private static final Logger log = LoggerFactory.getLogger(GithubWebhookController.class);
     private static final int MAX_HEADER_LENGTH = 100;
     private static final int MAX_REPO_FULL_NAME_LENGTH = 200;
     private static final int MAX_ACTOR_LOGIN_LENGTH = 100;
@@ -75,11 +78,24 @@ public class GithubWebhookController {
         requireJsonContentType(httpRequest);
 
         GithubConnectionEntity connection = connectionService.requireActiveForWebhook(connectionId);
-        String secret = secretCipher.decrypt(
-            connection.getId(),
-            connection.getSecretCiphertext(),
-            connection.getSecretKeyVersion()
-        );
+        String secret;
+        try {
+            secret = secretCipher.decrypt(
+                connection.getId(),
+                connection.getSecretCiphertext(),
+                connection.getSecretKeyVersion()
+            );
+        } catch (IllegalStateException ex) {
+            boolean newlyFlagged = connectionService.markSecretUnreadable(connection.getId());
+            if (newlyFlagged) {
+                log.error(
+                    "GitHub connection {} secret is unreadable with the configured APP_GITHUB_SECRET_ENCRYPTION_KEY; "
+                        + "PM must rotate the connection secret.",
+                    connection.getId()
+                );
+            }
+            throw GithubWebhookRejections.unauthorized();
+        }
         if (!signature.isValid(secret, rawBody, httpRequest.getHeader("X-Hub-Signature-256"))) {
             throw GithubWebhookRejections.unauthorized();
         }

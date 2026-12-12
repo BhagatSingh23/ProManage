@@ -4,6 +4,7 @@ class GithubConnection {
   final String name;
   final String status;
   final bool notifyUnassignedRepoEvents;
+  final bool secretUnreadable;
   final String webhookPath;
   final DateTime? secretCreatedAt;
   final DateTime createdAt;
@@ -15,6 +16,7 @@ class GithubConnection {
     required this.name,
     required this.status,
     required this.notifyUnassignedRepoEvents,
+    this.secretUnreadable = false,
     required this.webhookPath,
     this.secretCreatedAt,
     required this.createdAt,
@@ -31,6 +33,7 @@ class GithubConnection {
       status: json['status']?.toString() ?? 'ACTIVE',
       notifyUnassignedRepoEvents:
           json['notifyUnassignedRepoEvents'] as bool? ?? false,
+      secretUnreadable: json['secretUnreadable'] as bool? ?? false,
       webhookPath: json['webhookPath']?.toString() ?? '',
       secretCreatedAt: json['secretCreatedAt'] != null
           ? DateTime.parse(json['secretCreatedAt'].toString())

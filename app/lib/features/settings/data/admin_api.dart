@@ -125,6 +125,8 @@ abstract class AdminApi {
   Future<AuditLogPage> listAuditLogs({
     String? action,
     String? targetType,
+    String? targetId,
+    String? actorEmail,
     int page = 0,
     int size = 20,
   });
@@ -145,6 +147,8 @@ class DioAdminApi implements AdminApi {
   Future<AuditLogPage> listAuditLogs({
     String? action,
     String? targetType,
+    String? targetId,
+    String? actorEmail,
     int page = 0,
     int size = 20,
   }) async {
@@ -157,6 +161,9 @@ class DioAdminApi implements AdminApi {
           if (action != null && action.isNotEmpty) 'action': action,
           if (targetType != null && targetType.isNotEmpty)
             'targetType': targetType,
+          if (targetId != null && targetId.isNotEmpty) 'targetId': targetId,
+          if (actorEmail != null && actorEmail.isNotEmpty)
+            'actorEmail': actorEmail,
         },
       );
       return AuditLogPage.fromJson(res.data!);

@@ -179,7 +179,9 @@ class AppShell extends ConsumerWidget {
       ),
       body: child,
       bottomNavigationBar: NavigationBar(
+        key: const Key('mobile_nav_bar'),
         selectedIndex: bottomIdx >= 0 ? bottomIdx : 0,
+        indicatorColor: bottomIdx >= 0 ? null : Colors.transparent,
         onDestinationSelected: (index) {
           context.go(kMobileBottomItems[index].route);
         },

@@ -49,7 +49,9 @@ public class AdminAuditService {
         AuthenticatedUser actor,
         String action,
         String targetType,
+        String targetId,
         UUID actorUserId,
+        String actorEmail,
         Instant from,
         Instant to,
         int page,
@@ -72,9 +74,17 @@ public class AdminAuditService {
             where.append(" AND target_type = ?");
             params.add(targetType.trim());
         }
+        if (StringUtils.hasText(targetId)) {
+            where.append(" AND target_id = ?");
+            params.add(targetId.trim());
+        }
         if (actorUserId != null) {
             where.append(" AND actor_user_id = ?");
             params.add(actorUserId);
+        }
+        if (StringUtils.hasText(actorEmail)) {
+            where.append(" AND LOWER(actor_email) LIKE LOWER(?)");
+            params.add("%" + actorEmail.trim() + "%");
         }
         if (from != null) {
             where.append(" AND created_at >= ?");

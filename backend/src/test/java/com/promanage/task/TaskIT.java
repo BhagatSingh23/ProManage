@@ -261,6 +261,113 @@ class TaskIT extends IntegrationTestSupport {
     }
 
     @Test
+    void dueDateRoundTripsAndMalformedPayloadsAreRejected() throws Exception {
+        ensureBootstrapped();
+        UUID teamId = createTeam("Due Team " + shortTag(), "due-team-" + shortTag());
+
+        // No due date -> null
+        MvcResult noDue = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("title", "No due date"))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.dueDate").doesNotExist())
+            .andReturn();
+        UUID noDueId = UUID.fromString(objectMapper.readTree(noDue.getResponse().getContentAsString()).get("id").asText());
+
+        // End of local day in UTC round-trips exactly
+        String endOfDayUtc = "2027-01-31T23:59:59.999Z";
+        MvcResult withDue = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "With due date",
+                    "dueDate", endOfDayUtc
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.dueDate").value(endOfDayUtc))
+            .andReturn();
+        UUID withDueId = UUID.fromString(objectMapper.readTree(withDue.getResponse().getContentAsString()).get("id").asText());
+
+        mockMvc.perform(get("/api/v1/tasks/{taskId}", withDueId)
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.dueDate").value(endOfDayUtc));
+
+        // PATCH sets and clears the due date; cleared stays null
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", noDueId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("dueDate", "2027-02-01T00:00:00Z"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.dueDate").value("2027-02-01T00:00:00Z"));
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", noDueId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("clearDueDate", true))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.dueDate").doesNotExist());
+
+        // Malformed payloads -> 400, nothing persisted
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Bad date",
+                    "dueDate", "not-a-date"
+                ))))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Impossible date",
+                    "dueDate", "2027-13-45T00:00:00Z"
+                ))))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void dashboardCountsOverdueAndUpcomingFromStoredDueDates() throws Exception {
+        ensureBootstrapped();
+        UUID teamId = createTeam("Metric Team " + shortTag(), "metric-team-" + shortTag());
+
+        long overdueBefore = readSummaryLong("overdueTasks");
+        long upcomingBefore = readSummaryLong("upcomingTasks");
+
+        // Past due -> overdue, still accepted (SPEC sets no past-date restriction)
+        createTaskWithDueDate(teamId, "Past due", "2020-01-01T00:00:00Z");
+        // Two days ahead -> upcoming (dashboard window is seven days)
+        createTaskWithDueDate(
+            teamId,
+            "Upcoming",
+            java.time.Instant.now().plus(2, java.time.temporal.ChronoUnit.DAYS).toString()
+        );
+
+        assertThat(readSummaryLong("overdueTasks")).isEqualTo(overdueBefore + 1);
+        assertThat(readSummaryLong("upcomingTasks")).isEqualTo(upcomingBefore + 1);
+    }
+
+    private void createTaskWithDueDate(UUID teamId, String title, String dueDate) throws Exception {
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", title,
+                    "dueDate", dueDate
+                ))))
+            .andExpect(status().isCreated());
+    }
+
+    private long readSummaryLong(String field) throws Exception {
+        MvcResult res = mockMvc.perform(get("/api/v1/dashboard/summary")
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsString()).get(field).asLong();
+    }
+
+    @Test
     void archivedTeamRejectsTaskMutationsWith409() throws Exception {
         ensureBootstrapped();
         UUID teamId = createTeam("Arch Team " + shortTag(), "arch-team-" + shortTag());
@@ -278,6 +385,71 @@ class TaskIT extends IntegrationTestSupport {
         mockMvc.perform(delete("/api/v1/tasks/{taskId}", taskId)
                 .header("Authorization", "Bearer " + pmToken))
             .andExpect(status().isConflict());
+    }
+
+    @Test
+    void taskGithubIssueUrlValidationAndPersistence() throws Exception {
+        ensureBootstrapped();
+        String tag = shortTag();
+        Actor senior = createAndActivateEmployee("issue-sen-" + tag + "@promanage.test", "Issue Senior");
+        Actor eng = createAndActivateEmployee("issue-eng-" + tag + "@promanage.test", "Issue Eng");
+        UUID teamId = createTeam("Issue Team " + tag, "issue-" + tag);
+        addTeamMember(teamId, senior.employeeId(), "SENIOR");
+        addTeamMember(teamId, eng.employeeId(), "ENGINEER");
+
+        // Non-https GitHub URL is rejected
+        mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Bad Issue URL",
+                    "githubIssueUrl", "http://github.com/org/repo/issues/12"
+                ))))
+            .andExpect(status().isBadRequest());
+
+        // Senior can create with valid https GitHub issue URL and issue number is parsed
+        MvcResult created = mockMvc.perform(post("/api/v1/teams/{teamId}/tasks", teamId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "title", "Linked Issue Task",
+                    "assigneeEmployeeId", eng.employeeId().toString(),
+                    "githubIssueUrl", "https://github.com/acme/promanage/issues/42",
+                    "githubRepoId", 987654321L
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.githubIssueUrl").value("https://github.com/acme/promanage/issues/42"))
+            .andExpect(jsonPath("$.githubIssueNumber").value(42))
+            .andExpect(jsonPath("$.githubRepoId").value(987654321L))
+            .andReturn();
+        String taskId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+
+        // Engineer cannot edit githubIssueUrl
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + eng.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "githubIssueUrl", "https://github.com/acme/promanage/issues/99"
+                ))))
+            .andExpect(status().isForbidden());
+
+        // Senior can update and clear githubIssueUrl
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "githubIssueUrl", "https://github.com/acme/promanage/issues/77"
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.githubIssueNumber").value(77));
+
+        mockMvc.perform(patch("/api/v1/tasks/{taskId}", taskId)
+                .header("Authorization", "Bearer " + senior.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("clearGithubIssueUrl", true))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.githubIssueUrl").isEmpty())
+            .andExpect(jsonPath("$.githubIssueNumber").isEmpty());
     }
 
     private UUID createTaskAsPm(UUID teamId, String title, UUID assigneeId) throws Exception {

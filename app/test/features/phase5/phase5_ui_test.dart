@@ -29,6 +29,8 @@ class FakeTaskApi implements TaskApi {
   final List<TaskItem> items;
   final ApiException? updateError;
   final ApiException? getTaskError;
+  int createCalls = 0;
+  DateTime? lastDueDate;
 
   FakeTaskApi({required this.items, this.updateError, this.getTaskError});
 
@@ -63,7 +65,15 @@ class FakeTaskApi implements TaskApi {
     TaskPriority priority = TaskPriority.medium,
     String? assigneeEmployeeId,
     String? githubPrUrl,
-  }) async => items.first;
+    String? githubIssueUrl,
+    int? githubIssueNumber,
+    int? githubRepoId,
+    DateTime? dueDate,
+  }) async {
+    createCalls++;
+    lastDueDate = dueDate;
+    return items.first;
+  }
 
   @override
   Future<TaskItem> updateTask(
@@ -75,6 +85,11 @@ class FakeTaskApi implements TaskApi {
     String? assigneeEmployeeId,
     bool clearAssignee = false,
     String? githubPrUrl,
+    bool clearGithubPrUrl = false,
+    String? githubIssueUrl,
+    bool clearGithubIssueUrl = false,
+    DateTime? dueDate,
+    bool clearDueDate = false,
     int? expectedVersion,
   }) async {
     if (updateError != null) throw updateError!;
@@ -130,6 +145,8 @@ class FakeAdminApi implements AdminApi {
   Future<AuditLogPage> listAuditLogs({
     String? action,
     String? targetType,
+    String? targetId,
+    String? actorEmail,
     int page = 0,
     int size = 20,
   }) async {

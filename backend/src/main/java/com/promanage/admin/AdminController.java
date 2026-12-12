@@ -32,13 +32,26 @@ public class AdminController {
         @AuthenticationPrincipal AuthenticatedUser actor,
         @RequestParam(required = false) String action,
         @RequestParam(required = false) String targetType,
+        @RequestParam(required = false) String targetId,
         @RequestParam(required = false) UUID actorUserId,
+        @RequestParam(required = false) String actorEmail,
         @RequestParam(required = false) Instant from,
         @RequestParam(required = false) Instant to,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "25") int size
     ) {
-        return auditService.listAuditLogs(actor, action, targetType, actorUserId, from, to, page, size);
+        return auditService.listAuditLogs(
+            actor,
+            action,
+            targetType,
+            targetId,
+            actorUserId,
+            actorEmail,
+            from,
+            to,
+            page,
+            size
+        );
     }
 
     @GetMapping("/outbox/dead")

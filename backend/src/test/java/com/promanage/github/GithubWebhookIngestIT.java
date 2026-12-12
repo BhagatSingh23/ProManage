@@ -770,6 +770,67 @@ class GithubWebhookIngestIT extends IntegrationTestSupport {
         return objectMapper.readTree(res.getResponse().getContentAsString()).get("accessToken").asText();
     }
 
+    @Test
+    void unreadableSecretReturns401FlagsConnectionForPmAndRotationRestores() throws Exception {
+        ensureProjectBootstrapped();
+        MvcResult created = mockMvc.perform(post("/api/v1/github/connections")
+                .header("Authorization", "Bearer " + pmToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "name", "Unreadable " + shortTag(),
+                    "notifyUnassignedRepoEvents", false
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        String connId = objectMapper.readTree(created.getResponse().getContentAsString())
+            .get("connection").get("id").asText();
+
+        // Simulate a wrong encryption key / corrupted ciphertext in DB
+        jdbcTemplate.update(
+            "UPDATE github_connections SET secret_ciphertext = 'bm90LWEtdmFsaWQtY2lwaGVydGV4dA==' WHERE id = ?::uuid",
+            connId
+        );
+
+        byte[] body = "{\"zen\":\"keep it logically awesome\"}".getBytes(StandardCharsets.UTF_8);
+        mockMvc.perform(post("/api/v1/github/webhooks/{connectionId}", connId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-GitHub-Event", "ping")
+                .header("X-GitHub-Delivery", randomDeliveryId())
+                .header("X-Hub-Signature-256", "sha256=deadbeef")
+                .content(body))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.type").value("https://promanage.dev/problems/webhook-signature-invalid"));
+
+        // PM sees secretUnreadable=true in connections list
+        mockMvc.perform(get("/api/v1/github/connections")
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.id=='" + connId + "')].secretUnreadable").value(org.hamcrest.Matchers.contains(true)));
+
+        // Rotating secret clears secretUnreadable and restores webhook ingest
+        MvcResult rotated = mockMvc.perform(post("/api/v1/github/connections/{connectionId}/rotate-secret", connId)
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andReturn();
+        String newSecret = objectMapper.readTree(rotated.getResponse().getContentAsString()).get("secret").asText();
+
+        mockMvc.perform(get("/api/v1/github/connections")
+                .header("Authorization", "Bearer " + pmToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.id=='" + connId + "')].secretUnreadable").value(org.hamcrest.Matchers.contains(false)));
+
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(newSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String sig = "sha256=" + java.util.HexFormat.of().formatHex(mac.doFinal(body));
+        mockMvc.perform(post("/api/v1/github/webhooks/{connectionId}", connId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-GitHub-Event", "ping")
+                .header("X-GitHub-Delivery", randomDeliveryId())
+                .header("X-Hub-Signature-256", sig)
+                .content(body))
+            .andExpect(status().isAccepted());
+    }
+
     private static String randomDeliveryId() {
         return UUID.randomUUID().toString();
     }
