@@ -73,6 +73,24 @@ services:
       timeout: 3s
       retries: 10
 
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-promanage_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-promanage_minio_dev_pw}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: ../backend
@@ -87,6 +105,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      minio:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-promanage}
@@ -95,6 +115,14 @@ services:
       FLYWAY_USER: ${POSTGRES_USER:-promanage_migrator}
       FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:-promanage_migrator_dev_pw}
       JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-change-me-at-least-32-bytes-long}
+      # Load probes raise the login and public-endpoint limits; the defaults stay
+      # at the production values.
+      APP_SECURITY_LOGIN_RATE_LIMIT_MAX_ATTEMPTS: ${APP_SECURITY_LOGIN_RATE_LIMIT_MAX_ATTEMPTS:-10}
+      APP_SECURITY_LOGIN_RATE_LIMIT_WINDOW: ${APP_SECURITY_LOGIN_RATE_LIMIT_WINDOW:-1m}
+      APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_MAX: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_MAX:-20}
+      APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_WINDOW: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_ACTIVATE_WINDOW:-1h}
+      APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_MAX: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_MAX:-30}
+      APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_WINDOW: ${APP_SECURITY_ENDPOINT_RATE_LIMITS_WS_TICKET_WINDOW:-1m}
       BOOTSTRAP_PM_EMAIL: ${BOOTSTRAP_PM_EMAIL:-pm@promanage.local}
       BOOTSTRAP_PM_FULL_NAME: ${BOOTSTRAP_PM_FULL_NAME:-Project Manager}
       MAIL_HOST: mailpit
@@ -111,6 +139,12 @@ services:
       OUTBOX_DISPATCHER: ${OUTBOX_DISPATCHER:-redis}
       CHAT_RECONCILE_SWEEP_INTERVAL: ${CHAT_RECONCILE_SWEEP_INTERVAL:-60s}
       APP_GITHUB_SECRET_ENCRYPTION_KEY: ${APP_GITHUB_SECRET_ENCRYPTION_KEY:-cHJvbWFuYWdlLWRldi1naXRodWIta2V5LTMyYnl0ZXM=}
+      MINIO_ENABLED: ${MINIO_ENABLED:-true}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_PRESIGN_ENDPOINT: ${MINIO_PRESIGN_ENDPOINT:-http://127.0.0.1:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-promanage_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-promanage_minio_dev_pw}
+      MINIO_BUCKET: ${MINIO_BUCKET:-promanage-attachments}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     healthcheck:
@@ -124,3 +158,4 @@ volumes:
   postgres_data:
   mongo_data:
   redis_data:
+  minio_data:

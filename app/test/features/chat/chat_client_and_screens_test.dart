@@ -85,6 +85,12 @@ class FakeChatApi extends ChatApi {
   }
 
   @override
+  Future<ChatRoomsPage> listRoomsPage({int page = 0, int size = 50}) async {
+    final items = await listRooms();
+    return ChatRoomsPage(items: items, totalCount: items.length, hasMore: false);
+  }
+
+  @override
   Future<List<ChatRoomSummary>> listRooms() async {
     listRoomsCalls++;
     if (errorToThrow != null) throw errorToThrow!;
@@ -114,6 +120,7 @@ class FakeChatApi extends ChatApi {
     required String body,
     String? replyToMessageId,
     required String clientMessageId,
+    List<String>? attachmentIds,
   }) async {
     sentClientMessageIds.add(clientMessageId);
     return ChatMessage(

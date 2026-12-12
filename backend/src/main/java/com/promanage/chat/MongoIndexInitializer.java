@@ -14,6 +14,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.index.Index;
 import org.springframework.data.mongodb.core.index.IndexOperations;
 import org.springframework.data.mongodb.core.index.PartialIndexFilter;
+import org.springframework.data.mongodb.core.index.TextIndexDefinition;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,7 @@ public class MongoIndexInitializer implements ApplicationRunner {
 
     public static final String MIGRATION_001 = "001_chat_indexes";
     public static final String MIGRATION_002 = "002_github_indexes";
+    public static final String MIGRATION_003 = "003_chat_search_indexes";
     private static final String MIGRATIONS_COLLECTION = "_mongo_migrations";
     private static final Logger log = LoggerFactory.getLogger(MongoIndexInitializer.class);
 
@@ -50,6 +52,10 @@ public class MongoIndexInitializer implements ApplicationRunner {
         if (!applied(MIGRATION_002)) {
             applyGithubIndexes();
             markApplied(MIGRATION_002, "Phase 4 GitHub activity feed indexes");
+        }
+        if (!applied(MIGRATION_003)) {
+            applyChatSearchAndAttachmentIndexes();
+            markApplied(MIGRATION_003, "Phase 3d chat search text index and pending_attachments indexes");
         }
     }
 
@@ -112,6 +118,36 @@ public class MongoIndexInitializer implements ApplicationRunner {
             new Index()
                 .on("userId", Sort.Direction.ASC)
                 .named("idx_read_cursors_user_id")
+        );
+    }
+
+    private void applyChatSearchAndAttachmentIndexes() {
+        IndexOperations msgOps = mongoTemplate.indexOps("messages");
+        msgOps.ensureIndex(
+            TextIndexDefinition.builder()
+                .onField("body")
+                .named("idx_messages_body_text")
+                .build()
+        );
+        msgOps.ensureIndex(
+            new Index()
+                .on("roomId", Sort.Direction.ASC)
+                .on("deletedAt", Sort.Direction.ASC)
+                .on("seq", Sort.Direction.DESC)
+                .named("idx_messages_room_deleted_seq")
+        );
+
+        IndexOperations pendingOps = mongoTemplate.indexOps("pending_attachments");
+        pendingOps.ensureIndex(
+            new Index()
+                .on("attachmentId", Sort.Direction.ASC)
+                .unique()
+                .named("uq_pending_attachment_id")
+        );
+        pendingOps.ensureIndex(
+            new Index()
+                .on("expiresAt", Sort.Direction.ASC)
+                .named("idx_pending_attachments_expires")
         );
     }
 

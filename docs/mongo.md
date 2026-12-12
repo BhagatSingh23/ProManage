@@ -15,6 +15,7 @@ Indexes are created idempotently at startup by `com.promanage.chat.MongoIndexIni
 | --- | --- |
 | `001_chat_indexes` | Creates unique/query indexes on `messages` and `read_cursors`. |
 | `002_github_indexes` | Creates unique/query indexes on `github_activity_events`. |
+| `003_chat_search_indexes` | Creates text search index on `messages.body`, `{ roomId, deletedAt, seq }`, and `pending_attachments` indexes. |
 
 Each migration is checked and applied on its own, so a database that already ran `001` still gets `002` on the next start.
 
@@ -35,13 +36,18 @@ Stores both `USER` messages and `SYSTEM` timeline events. Mutable sender profile
 - `body` (`string`): message content.
 - `replyToMessageId` (`string?`): referenced `messageId` in the same room.
 - `github` (`object?`, `GITHUB` messages only): `repoFullName`, `eventName`, `branch`, `tag`, `prNumber`, `prTitle`, `url`, `actorLogin`, `actorEmployeeId`, `actorName`, `occurredAt`, `deliveryId`. All values are sanitized; `url` is built from the repository full name, not from a payload link. `GITHUB` messages count toward unread counts.
+- `attachments` (`array?`): `[{ attachmentId, objectKey, fileName, contentType, sizeBytes }]`. Never stores presigned URLs; short-lived download URLs are generated on read when `deletedAt == null`.
 - `createdAt` (`ISODate`): creation timestamp (UTC).
+- `editedAt` (`ISODate?`), `version` (`long`): edit timestamp and atomic concurrency counter.
+- `deletedAt` (`ISODate?`), `deletedByUserId` (`string?`): soft-deletion tombstone state (`body` cleared to `""` and `attachments` cleared in DB; rendered as `"Message deleted"`).
 
 **Indexes:**
 1. `idx_messages_room_seq`: `{ roomId: 1, seq: -1 }` (`unique: true`) — primary backward pagination & forward reconnect catch-up.
 2. `uq_messages_message_id`: `{ messageId: 1 }` (`unique: true`) — deduplicates `CHAT_SYSTEM_MESSAGE` retries and resolves `replyToMessageId`.
 3. `uq_messages_client_msg_id`: `{ roomId: 1, senderUserId: 1, clientMessageId: 1 }` (`unique: true`, partial `{ clientMessageId: { $type: "string" } }`) — idempotent client send deduplication.
 4. `idx_messages_room_created_at`: `{ roomId: 1, createdAt: -1 }` — time-range fallback.
+5. `idx_messages_body_text`: text index on `body` — room-scoped full-text search.
+6. `idx_messages_room_deleted_seq`: `{ roomId: 1, deletedAt: 1, seq: -1 }` — fast non-deleted message search & pagination.
 
 ### 2. `room_counters`
 

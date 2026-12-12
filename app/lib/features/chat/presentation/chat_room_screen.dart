@@ -1,19 +1,29 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:promanage_app/core/network/api_exception.dart';
 import 'package:promanage_app/core/widgets/state_views.dart';
 import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
 import 'package:promanage_app/features/chat/data/chat_models.dart';
 import 'package:promanage_app/features/chat/data/chat_ws_client.dart';
 import 'package:promanage_app/features/chat/presentation/chat_controller.dart';
 import 'package:promanage_app/features/chat/presentation/github_message_bubble.dart';
+import 'package:promanage_app/features/teams/data/team_models.dart';
+import 'package:promanage_app/features/teams/presentation/team_controller.dart';
 
 class ChatRoomScreen extends ConsumerStatefulWidget {
   final String roomId;
+  final Future<XFile?> Function()? pickFileOverride;
 
-  const ChatRoomScreen({super.key, required this.roomId});
+  const ChatRoomScreen({
+    super.key,
+    required this.roomId,
+    this.pickFileOverride,
+  });
 
   @override
   ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
@@ -21,10 +31,26 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
 
 class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   final TextEditingController _composer = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late final ChatController _chatController;
   Timer? _typingDebounce;
+  Timer? _searchDebounce;
   bool _isTypingSent = false;
+
+  String? _actionError;
+  bool _showSearch = false;
+  bool _searchLoading = false;
+  String? _searchError;
+  List<ChatMessage> _searchResults = const [];
+  bool _searchHasMore = false;
+  int? _searchOldestSeq;
+  String? _highlightedMessageId;
+
+  bool _uploading = false;
+  double _uploadProgress = 0;
+  String? _uploadError;
+  ({String fileName, String contentType, List<int> bytes})? _failedUpload;
 
   @override
   void initState() {
@@ -40,11 +66,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   @override
   void dispose() {
     _typingDebounce?.cancel();
+    _searchDebounce?.cancel();
     if (_isTypingSent) {
       _chatController.sendTyping(widget.roomId, false);
     }
     _chatController.closeActiveRoom(widget.roomId);
     _composer.dispose();
+    _searchCtrl.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -76,16 +104,217 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     ref.read(chatControllerProvider.notifier).sendMessage(widget.roomId, text);
   }
 
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.trim().isEmpty) {
+      setState(() {
+        _searchResults = const [];
+        _searchError = null;
+        _searchHasMore = false;
+        _searchOldestSeq = null;
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      _runSearch(loadMore: false);
+    });
+  }
+
+  Future<void> _runSearch({required bool loadMore}) async {
+    final q = _searchCtrl.text.trim();
+    if (q.isEmpty) return;
+    setState(() {
+      _searchLoading = true;
+      _searchError = null;
+    });
+    try {
+      final page = await ref.read(chatControllerProvider.notifier).searchMessages(
+            widget.roomId,
+            q,
+            beforeSeq: loadMore ? _searchOldestSeq : null,
+          );
+      if (!mounted) return;
+      setState(() {
+        _searchResults = loadMore
+            ? [..._searchResults, ...page.items]
+            : page.items;
+        _searchHasMore = page.hasMore;
+        _searchOldestSeq = page.oldestSeq;
+        _searchLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _searchError = e.detail;
+          _searchLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _searchError = e.toString();
+          _searchLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _editMessageDialog(ChatMessage msg) async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => _EditMessageDialog(
+        initialBody: msg.body,
+        onSave: (trimmed) => ref.read(chatControllerProvider.notifier).editMessage(
+              widget.roomId,
+              msg.messageId,
+              trimmed,
+              expectedVersion: msg.version,
+            ),
+      ),
+    );
+    if (updated == true && mounted) {
+      setState(() => _actionError = null);
+    }
+  }
+
+  Future<void> _confirmDeleteMessage(ChatMessage msg) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Message'),
+        content: const Text(
+          'This replaces the message with "Message deleted" and removes any attachments.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _actionError = null);
+    try {
+      await ref
+          .read(chatControllerProvider.notifier)
+          .deleteMessage(widget.roomId, msg.messageId);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _actionError = e.detail);
+    } catch (e) {
+      if (mounted) setState(() => _actionError = e.toString());
+    }
+  }
+
+  Future<void> _pickAndUploadAttachment() async {
+    final file = widget.pickFileOverride != null
+        ? await widget.pickFileOverride!()
+        : await openFile(
+            acceptedTypeGroups: const [
+              XTypeGroup(
+                label: 'Attachments',
+                extensions: ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt'],
+              ),
+            ],
+          );
+    if (file == null || !mounted) return;
+
+    final bytes = await file.readAsBytes();
+    final contentType = file.mimeType ?? _inferMimeType(file.name);
+    await _performUpload(
+      fileName: file.name,
+      contentType: contentType,
+      bytes: bytes,
+    );
+  }
+
+  Future<void> _performUpload({
+    required String fileName,
+    required String contentType,
+    required List<int> bytes,
+  }) async {
+    setState(() {
+      _uploading = true;
+      _uploadProgress = 0;
+      _uploadError = null;
+      _failedUpload = null;
+    });
+    try {
+      await ref.read(chatControllerProvider.notifier).uploadAndSendAttachment(
+            widget.roomId,
+            fileName: fileName,
+            contentType: contentType,
+            bytes: bytes,
+            caption: _composer.text.trim(),
+            onProgress: (p) {
+              if (mounted) setState(() => _uploadProgress = p);
+            },
+          );
+      if (mounted) {
+        _composer.clear();
+        setState(() {
+          _uploading = false;
+          _uploadProgress = 0;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadError = e.detail;
+          _failedUpload = (
+            fileName: fileName,
+            contentType: contentType,
+            bytes: bytes,
+          );
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadError = e.toString();
+          _failedUpload = (
+            fileName: fileName,
+            contentType: contentType,
+            bytes: bytes,
+          );
+        });
+      }
+    }
+  }
+
+  static String _inferMimeType(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.txt')) return 'text/plain';
+    return 'application/octet-stream';
+  }
+
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatControllerProvider);
     final timeline =
         chatState.timelines[widget.roomId] ?? const ChatRoomTimelineState(isLoading: true);
     final room = chatState.rooms.where((r) => r.id == widget.roomId).firstOrNull;
-    final currentUserId = ref.watch(authControllerProvider).user?.id;
+    final authUser = ref.watch(authControllerProvider).user;
+    final currentUserId = authUser?.id;
+    final teams = ref.watch(teamsListProvider).value ?? const <TeamSummary>[];
+    final team = room?.teamId == null
+        ? null
+        : teams.where((t) => t.id == room!.teamId).firstOrNull;
+    final isModerator =
+        authUser?.isPm == true ||
+        (currentUserId != null && team?.lead?.userId == currentUserId);
     final theme = Theme.of(context);
 
-    // Mark visible confirmed messages as read after frame renders
     if (!timeline.isLoading && !timeline.isNotFound && timeline.messages.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -104,6 +333,20 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         ),
         title: Text(room?.name ?? 'Chat Room'),
         actions: [
+          IconButton(
+            tooltip: 'Search messages',
+            icon: Icon(_showSearch ? Icons.search_off : Icons.search),
+            onPressed: () {
+              setState(() {
+                _showSearch = !_showSearch;
+                if (!_showSearch) {
+                  _searchCtrl.clear();
+                  _searchResults = const [];
+                  _searchError = null;
+                }
+              });
+            },
+          ),
           if (room?.isReadOnly == true)
             const Padding(
               padding: EdgeInsets.only(right: 12),
@@ -113,6 +356,55 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       ),
       body: Column(
         children: [
+          if (_actionError != null)
+            MaterialBanner(
+              backgroundColor: theme.colorScheme.errorContainer,
+              content: Text(_actionError!),
+              actions: [
+                TextButton(
+                  onPressed: () => setState(() => _actionError = null),
+                  child: const Text('Dismiss'),
+                ),
+              ],
+            ),
+          if (_showSearch)
+            _SearchPanel(
+              controller: _searchCtrl,
+              loading: _searchLoading,
+              error: _searchError,
+              results: _searchResults,
+              hasMore: _searchHasMore,
+              onChanged: _onSearchChanged,
+              onSubmit: () => _runSearch(loadMore: false),
+              onLoadMore: () => _runSearch(loadMore: true),
+              onClear: () {
+                _searchCtrl.clear();
+                setState(() {
+                  _searchResults = const [];
+                  _searchError = null;
+                  _searchHasMore = false;
+                });
+              },
+              onSelectResult: (msg) {
+                setState(() {
+                  _highlightedMessageId = msg.messageId;
+                  _showSearch = false;
+                });
+                final idx = timeline.messages.indexWhere(
+                  (m) => m.messageId == msg.messageId,
+                );
+                if (idx >= 0 && _scrollController.hasClients) {
+                  _scrollController.animateTo(
+                    (idx * 72.0).clamp(
+                      0.0,
+                      _scrollController.position.maxScrollExtent,
+                    ),
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeOut,
+                  );
+                }
+              },
+            ),
           if (chatState.wsStatus == WsConnectionStatus.reconnecting ||
               chatState.wsStatus == WsConnectionStatus.disconnected)
             MaterialBanner(
@@ -228,6 +520,18 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                         final isMine =
                             currentUserId != null &&
                             msg.senderUserId == currentUserId;
+                        final canEdit =
+                            isMine &&
+                            !msg.isOptimistic &&
+                            !msg.isDeleted &&
+                            room?.isReadOnly != true;
+                        final canDelete =
+                            (isMine || isModerator) &&
+                            !msg.isOptimistic &&
+                            !msg.isDeleted &&
+                            room?.isReadOnly != true;
+                        final isHighlighted =
+                            _highlightedMessageId == msg.messageId;
                         return Align(
                           alignment: isMine
                               ? Alignment.centerRight
@@ -237,22 +541,68 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                             margin: const EdgeInsets.symmetric(vertical: 4),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: isMine
-                                  ? theme.colorScheme.primaryContainer
-                                  : theme.colorScheme.surfaceContainerHigh,
+                              color: isHighlighted
+                                  ? theme.colorScheme.tertiaryContainer
+                                  : isMine
+                                      ? theme.colorScheme.primaryContainer
+                                      : theme.colorScheme.surfaceContainerHigh,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  msg.displaySender,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      msg.displaySender,
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (msg.isEdited) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '(edited)',
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ],
+                                    if (canEdit)
+                                      IconButton(
+                                        key: Key('edit_${msg.messageId}'),
+                                        tooltip: 'Edit message',
+                                        iconSize: 16,
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _editMessageDialog(msg),
+                                        icon: const Icon(Icons.edit_outlined),
+                                      ),
+                                    if (canDelete)
+                                      IconButton(
+                                        key: Key('delete_${msg.messageId}'),
+                                        tooltip: 'Delete message',
+                                        iconSize: 16,
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _confirmDeleteMessage(msg),
+                                        icon: const Icon(Icons.delete_outline),
+                                      ),
+                                  ],
                                 ),
                                 const SizedBox(height: 4),
-                                Text(msg.body),
+                                if (msg.isDeleted)
+                                  Text(
+                                    'Message deleted',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontStyle: FontStyle.italic,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  )
+                                else ...[
+                                  if (msg.body.isNotEmpty) Text(msg.body),
+                                  for (final att in msg.attachments)
+                                    _AttachmentItemView(attachment: att),
+                                ],
                                 if (msg.isOptimistic) ...[
                                   const SizedBox(height: 4),
                                   Row(
@@ -296,6 +646,41 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               ),
             },
           ),
+          if (_uploading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Uploading attachment (${(_uploadProgress * 100).round()}%)...'),
+                  const SizedBox(height: 4),
+                  LinearProgressIndicator(value: _uploadProgress > 0 ? _uploadProgress : null),
+                ],
+              ),
+            ),
+          if (_uploadError != null)
+            MaterialBanner(
+              backgroundColor: theme.colorScheme.errorContainer,
+              content: Text(_uploadError!),
+              actions: [
+                if (_failedUpload != null)
+                  TextButton(
+                    onPressed: () => _performUpload(
+                      fileName: _failedUpload!.fileName,
+                      contentType: _failedUpload!.contentType,
+                      bytes: _failedUpload!.bytes,
+                    ),
+                    child: const Text('Retry'),
+                  ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _uploadError = null;
+                    _failedUpload = null;
+                  }),
+                  child: const Text('Dismiss'),
+                ),
+              ],
+            ),
           if (timeline.typingUsers.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -316,6 +701,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: Row(
                   children: [
+                    IconButton(
+                      tooltip: 'Attach file',
+                      onPressed: _uploading ? null : _pickAndUploadAttachment,
+                      icon: const Icon(Icons.attach_file),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: _composer,
@@ -338,6 +728,249 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditMessageDialog extends StatefulWidget {
+  final String initialBody;
+  final Future<void> Function(String body) onSave;
+
+  const _EditMessageDialog({
+    required this.initialBody,
+    required this.onSave,
+  });
+
+  @override
+  State<_EditMessageDialog> createState() => _EditMessageDialogState();
+}
+
+class _EditMessageDialogState extends State<_EditMessageDialog> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.initialBody);
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Message'),
+      content: SizedBox(
+        width: 380,
+        child: TextField(
+          controller: _ctrl,
+          maxLines: 4,
+          minLines: 1,
+          decoration: InputDecoration(
+            labelText: 'Message',
+            errorText: _error,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submitting
+              ? null
+              : () async {
+                  final trimmed = _ctrl.text.trim();
+                  if (trimmed.isEmpty) {
+                    setState(() => _error = 'Message cannot be empty.');
+                    return;
+                  }
+                  setState(() {
+                    _submitting = true;
+                    _error = null;
+                  });
+                  try {
+                    await widget.onSave(trimmed);
+                    if (context.mounted) Navigator.of(context).pop(true);
+                  } on ApiException catch (e) {
+                    if (mounted) {
+                      setState(() {
+                        _submitting = false;
+                        _error = e.detail;
+                      });
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      setState(() {
+                        _submitting = false;
+                        _error = e.toString();
+                      });
+                    }
+                  }
+                },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SearchPanel extends StatelessWidget {
+  final TextEditingController controller;
+  final bool loading;
+  final String? error;
+  final List<ChatMessage> results;
+  final bool hasMore;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmit;
+  final VoidCallback onLoadMore;
+  final VoidCallback onClear;
+  final ValueChanged<ChatMessage> onSelectResult;
+
+  const _SearchPanel({
+    required this.controller,
+    required this.loading,
+    required this.error,
+    required this.results,
+    required this.hasMore,
+    required this.onChanged,
+    required this.onSubmit,
+    required this.onLoadMore,
+    required this.onClear,
+    required this.onSelectResult,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: Theme.of(context).dividerColor),
+          ),
+        ),
+        child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  onChanged: onChanged,
+                  onSubmitted: (_) => onSubmit(),
+                  decoration: InputDecoration(
+                    hintText: 'Search messages in this room...',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close),
+                      onPressed: onClear,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(onPressed: onSubmit, child: const Text('Search')),
+            ],
+          ),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: LinearProgressIndicator(),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            )
+          else if (!loading && controller.text.trim().isNotEmpty && results.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('No matching messages'),
+            )
+          else if (results.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final r in results)
+                    ListTile(
+                      dense: true,
+                      title: Text(r.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${r.displaySender} • #${r.seq}'),
+                      onTap: () => onSelectResult(r),
+                    ),
+                  if (hasMore)
+                    TextButton(
+                      onPressed: onLoadMore,
+                      child: const Text('Load more results'),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+      ),
+    );
+  }
+}
+
+class _AttachmentItemView extends StatelessWidget {
+  final ChatAttachment attachment;
+
+  const _AttachmentItemView({required this.attachment});
+
+  @override
+  Widget build(BuildContext context) {
+    final kb = (attachment.sizeBytes / 1024).ceil();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (attachment.isImage && attachment.downloadUrl != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(
+                attachment.downloadUrl!,
+                width: 220,
+                height: 140,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ActionChip(
+            avatar: Icon(
+              attachment.isImage ? Icons.image_outlined : Icons.insert_drive_file_outlined,
+              size: 16,
+            ),
+            label: Text('${attachment.fileName} ($kb KB)'),
+            onPressed: attachment.downloadUrl == null
+                ? null
+                : () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: attachment.downloadUrl!),
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Download link copied to clipboard.'),
+                        ),
+                      );
+                    }
+                  },
+          ),
         ],
       ),
     );

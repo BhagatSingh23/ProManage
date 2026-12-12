@@ -124,6 +124,16 @@ class WsMessageNewEvent extends ChatWsEvent {
   const WsMessageNewEvent(this.message);
 }
 
+class WsMessageUpdatedEvent extends ChatWsEvent {
+  final ChatMessage message;
+  const WsMessageUpdatedEvent(this.message);
+}
+
+class WsMessageDeletedEvent extends ChatWsEvent {
+  final ChatMessage message;
+  const WsMessageDeletedEvent(this.message);
+}
+
 class WsAckEvent extends ChatWsEvent {
   final String? refId;
   final String? roomId;
@@ -321,6 +331,10 @@ class ChatWsClient {
           );
         case 'message.new':
           _events.add(WsMessageNewEvent(ChatMessage.fromJson(payload)));
+        case 'message.updated':
+          _events.add(WsMessageUpdatedEvent(ChatMessage.fromJson(payload)));
+        case 'message.deleted':
+          _events.add(WsMessageDeletedEvent(ChatMessage.fromJson(payload)));
         case 'ack':
           final refId = payload['refId'] as String?;
           if (refId != null) {
@@ -485,6 +499,13 @@ class ChatWsClient {
     _sendFrame('room.sync', {
       'roomId': roomId,
       'afterSeq': ?afterSeq,
+    });
+  }
+
+  void focusRoom(String? roomId) {
+    if (!isConnected) return;
+    _sendFrame('room.focus', {
+      'roomId': roomId,
     });
   }
 

@@ -140,6 +140,10 @@ bool shouldSyncForGap({
 class ChatRoomsState {
   final List<ChatRoomSummary> rooms;
   final bool isLoading;
+  final bool isLoadingMoreRooms;
+  final int roomsPage;
+  final int roomsTotalCount;
+  final bool roomsHasMore;
   final String? errorMessage;
   final WsConnectionStatus wsStatus;
   final String? wsStatusReason;
@@ -149,6 +153,10 @@ class ChatRoomsState {
   const ChatRoomsState({
     this.rooms = const [],
     this.isLoading = false,
+    this.isLoadingMoreRooms = false,
+    this.roomsPage = 0,
+    this.roomsTotalCount = 0,
+    this.roomsHasMore = false,
     this.errorMessage,
     this.wsStatus = WsConnectionStatus.disconnected,
     this.wsStatusReason,
@@ -162,6 +170,10 @@ class ChatRoomsState {
   ChatRoomsState copyWith({
     List<ChatRoomSummary>? rooms,
     bool? isLoading,
+    bool? isLoadingMoreRooms,
+    int? roomsPage,
+    int? roomsTotalCount,
+    bool? roomsHasMore,
     String? errorMessage,
     bool clearError = false,
     WsConnectionStatus? wsStatus,
@@ -173,6 +185,10 @@ class ChatRoomsState {
     return ChatRoomsState(
       rooms: rooms ?? this.rooms,
       isLoading: isLoading ?? this.isLoading,
+      isLoadingMoreRooms: isLoadingMoreRooms ?? this.isLoadingMoreRooms,
+      roomsPage: roomsPage ?? this.roomsPage,
+      roomsTotalCount: roomsTotalCount ?? this.roomsTotalCount,
+      roomsHasMore: roomsHasMore ?? this.roomsHasMore,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       wsStatus: wsStatus ?? this.wsStatus,
       wsStatusReason: wsStatusReason ?? this.wsStatusReason,
@@ -243,12 +259,50 @@ class ChatController extends Notifier<ChatRoomsState> {
   Future<void> loadRooms() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final rooms = await _api.listRooms();
-      state = state.copyWith(rooms: rooms, isLoading: false);
+      final page = await _api.listRoomsPage(page: 0, size: 50);
+      state = state.copyWith(
+        rooms: page.items,
+        roomsPage: 0,
+        roomsTotalCount: page.totalCount,
+        roomsHasMore: page.hasMore,
+        isLoading: false,
+      );
     } on ApiException catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.detail);
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
+    }
+  }
+
+  Future<void> loadMoreRooms() async {
+    if (state.isLoadingMoreRooms || !state.roomsHasMore) {
+      return;
+    }
+    state = state.copyWith(isLoadingMoreRooms: true, clearError: true);
+    try {
+      final nextPage = state.roomsPage + 1;
+      final page = await _api.listRoomsPage(page: nextPage, size: 50);
+      final merged = [...state.rooms];
+      final seen = merged.map((r) => r.id).toSet();
+      for (final room in page.items) {
+        if (seen.add(room.id)) {
+          merged.add(room);
+        }
+      }
+      state = state.copyWith(
+        rooms: merged,
+        roomsPage: nextPage,
+        roomsTotalCount: page.totalCount,
+        roomsHasMore: page.hasMore,
+        isLoadingMoreRooms: false,
+      );
+    } on ApiException catch (e) {
+      state = state.copyWith(isLoadingMoreRooms: false, errorMessage: e.detail);
+    } catch (e) {
+      state = state.copyWith(
+        isLoadingMoreRooms: false,
+        errorMessage: e.toString(),
+      );
     }
   }
 
@@ -275,6 +329,7 @@ class ChatController extends Notifier<ChatRoomsState> {
   }
 
   Future<void> openRoom(String roomId) async {
+    _ws.focusRoom(roomId);
     final existing = state.timelines[roomId] ?? const ChatRoomTimelineState();
     state = state.copyWith(
       activeRoomId: roomId,
@@ -337,6 +392,7 @@ class ChatController extends Notifier<ChatRoomsState> {
 
   void closeActiveRoom(String roomId) {
     if (state.activeRoomId == roomId) {
+      _ws.focusRoom(null);
       state = state.copyWith(clearActiveRoom: true);
     }
   }
@@ -510,6 +566,10 @@ class ChatController extends Notifier<ChatRoomsState> {
         _handleRoomAdded(roomId);
       case WsMessageNewEvent(:final message):
         _applyConfirmedMessage(message.roomId, message);
+      case WsMessageUpdatedEvent(:final message):
+        _applyInPlaceMutation(message);
+      case WsMessageDeletedEvent(:final message):
+        _applyInPlaceMutation(message);
       case WsAckEvent(:final refId, :final roomId, :final lastReadSeq, :final unreadCount):
         _ws.consumePendingClientMessageId(refId);
         if (roomId != null && lastReadSeq != null) {
@@ -662,6 +722,118 @@ class ChatController extends Notifier<ChatRoomsState> {
                 : r.unreadCount,
             updatedAt: message.createdAt,
           )
+        else
+          r,
+    ];
+    state = state.copyWith(rooms: updatedRooms);
+  }
+
+  static const int maxAttachmentBytes = 10 * 1024 * 1024;
+  static const Set<String> allowedAttachmentMimeTypes = {
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'application/pdf',
+    'text/plain',
+  };
+
+  Future<ChatMessage> editMessage(
+    String roomId,
+    String messageId,
+    String body, {
+    int? expectedVersion,
+  }) async {
+    final updated = await _api.editMessage(
+      roomId,
+      messageId,
+      body,
+      expectedVersion: expectedVersion,
+    );
+    _applyInPlaceMutation(updated);
+    return updated;
+  }
+
+  Future<ChatMessage> deleteMessage(String roomId, String messageId) async {
+    final deleted = await _api.deleteMessage(roomId, messageId);
+    _applyInPlaceMutation(deleted);
+    return deleted;
+  }
+
+  Future<ChatMessagePage> searchMessages(
+    String roomId,
+    String query, {
+    int? beforeSeq,
+    int limit = 20,
+  }) {
+    return _api.searchMessages(roomId, query, beforeSeq: beforeSeq, limit: limit);
+  }
+
+  Future<ChatMessage> uploadAndSendAttachment(
+    String roomId, {
+    required String fileName,
+    required String contentType,
+    required List<int> bytes,
+    String caption = '',
+    void Function(double progress)? onProgress,
+  }) async {
+    final normalizedMime = contentType.split(';').first.trim().toLowerCase();
+    if (!allowedAttachmentMimeTypes.contains(normalizedMime)) {
+      throw const ApiException(
+        statusCode: 400,
+        title: 'Unsupported File Type',
+        detail: 'Allowed types: PNG, JPEG, WebP, PDF, and plain text.',
+      );
+    }
+    if (bytes.isEmpty || bytes.length > maxAttachmentBytes) {
+      throw const ApiException(
+        statusCode: 400,
+        title: 'Invalid File Size',
+        detail: 'Attachment must be between 1 byte and 10 MB.',
+      );
+    }
+    final presigned = await _api.presignAttachment(
+      roomId,
+      fileName: fileName,
+      contentType: normalizedMime,
+      sizeBytes: bytes.length,
+    );
+    await _api.uploadBytesToPresignedUrl(
+      presigned.uploadUrl,
+      bytes,
+      normalizedMime,
+      onProgress: (sent, total) {
+        if (onProgress != null && total > 0) {
+          onProgress((sent / total).clamp(0.0, 1.0));
+        }
+      },
+    );
+    final clientMsgId = generateUuidV4();
+    final sentMsg = await _api.sendMessage(
+      roomId,
+      body: caption.trim(),
+      clientMessageId: clientMsgId,
+      attachmentIds: [presigned.attachmentId],
+    );
+    _applyConfirmedMessage(roomId, sentMsg);
+    return sentMsg;
+  }
+
+  void _applyInPlaceMutation(ChatMessage message) {
+    final t = state.timelines[message.roomId];
+    if (t != null) {
+      final merged = mergeAndSortMessages(t.messages, [message]);
+      state = state.copyWith(
+        timelines: {
+          ...state.timelines,
+          message.roomId: t.copyWith(messages: merged),
+        },
+      );
+    }
+    final updatedRooms = [
+      for (final r in state.rooms)
+        if (r.id == message.roomId &&
+            r.lastMessage?.messageId == message.messageId)
+          r.copyWith(lastMessage: message)
         else
           r,
     ];

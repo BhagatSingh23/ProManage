@@ -123,7 +123,10 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(0), 'pm@promanage.local');
     await tester.enterText(find.byType(TextFormField).at(1), 'PmComposePass123!');
     await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await _pollUntil(
+      tester,
+      () => find.byKey(const Key('nav_/chats')).evaluate().isNotEmpty,
+    );
 
     // Navigate to Chats and wait for WS to be Live
     await tester.tap(find.byKey(const Key('nav_/chats')));
@@ -141,7 +144,6 @@ void main() {
 
     await tester.ensureVisible(find.text('MacChatTeam'));
     await tester.tap(find.text('MacChatTeam'));
-    await tester.pumpAndSettle(const Duration(seconds: 2));
     await _pollUntil(
       tester,
       () => find.text('Unread badge check').evaluate().isNotEmpty,

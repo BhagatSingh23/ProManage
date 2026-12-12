@@ -1,6 +1,7 @@
 package com.promanage.chat;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -21,7 +22,12 @@ public class ChatMessageDocument {
     private String body;
     private String replyToMessageId;
     private Map<String, Object> github;
+    private List<ChatAttachmentMetadata> attachments;
     private Instant createdAt;
+    private Instant editedAt;
+    private long version;
+    private Instant deletedAt;
+    private String deletedByUserId;
 
     public String getId() {
         return id;
@@ -119,11 +125,51 @@ public class ChatMessageDocument {
         this.github = github;
     }
 
+    public List<ChatAttachmentMetadata> getAttachments() {
+        return attachments;
+    }
+
+    public void setAttachments(List<ChatAttachmentMetadata> attachments) {
+        this.attachments = attachments;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public void setEditedAt(Instant editedAt) {
+        this.editedAt = editedAt;
+    }
+
+    public long getVersion() {
+        return version;
+    }
+
+    public void setVersion(long version) {
+        this.version = version;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public String getDeletedByUserId() {
+        return deletedByUserId;
+    }
+
+    public void setDeletedByUserId(String deletedByUserId) {
+        this.deletedByUserId = deletedByUserId;
     }
 }

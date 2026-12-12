@@ -162,6 +162,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             switch (type) {
                 case "room.sync" -> handleRoomSync(state, actor, id, payload);
                 case "room.unsubscribe" -> handleRoomUnsubscribe(state, id, payload);
+                case "room.focus" -> handleRoomFocus(state, payload);
                 case "message.send" -> handleMessageSend(state, actor, id, payload);
                 case "typing.start" -> handleTyping(state, id, payload, true);
                 case "typing.stop" -> handleTyping(state, id, payload, false);
@@ -288,6 +289,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         syncedPayload.put("roomId", roomId.toString());
         syncedPayload.put("syncedUpToSeq", latestSeq);
         sessionRegistry.sendEnvelope(state, "room.synced", null, syncedPayload);
+    }
+
+    private void handleRoomFocus(WsSessionState state, JsonNode payload) {
+        UUID roomId = parseUuidOrNull(payload.path("roomId").asText(null));
+        sessionRegistry.setFocusedRoom(state, roomId);
     }
 
     private void handleRoomUnsubscribe(WsSessionState state, String refId, JsonNode payload) {

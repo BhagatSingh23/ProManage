@@ -95,6 +95,63 @@ class ChatGithubMetadata {
   }
 }
 
+class ChatAttachment {
+  final String attachmentId;
+  final String fileName;
+  final String contentType;
+  final int sizeBytes;
+  final String? downloadUrl;
+
+  const ChatAttachment({
+    required this.attachmentId,
+    required this.fileName,
+    required this.contentType,
+    required this.sizeBytes,
+    this.downloadUrl,
+  });
+
+  bool get isImage => contentType.startsWith('image/');
+
+  factory ChatAttachment.fromJson(Map<String, dynamic> json) {
+    return ChatAttachment(
+      attachmentId: json['attachmentId'] as String,
+      fileName: json['fileName'] as String? ?? 'attachment',
+      contentType: json['contentType'] as String? ?? 'application/octet-stream',
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      downloadUrl: json['downloadUrl'] as String?,
+    );
+  }
+}
+
+class PresignedUpload {
+  final String attachmentId;
+  final String objectKey;
+  final String uploadUrl;
+  final String contentType;
+  final int maxFileBytes;
+  final DateTime expiresAt;
+
+  const PresignedUpload({
+    required this.attachmentId,
+    required this.objectKey,
+    required this.uploadUrl,
+    required this.contentType,
+    required this.maxFileBytes,
+    required this.expiresAt,
+  });
+
+  factory PresignedUpload.fromJson(Map<String, dynamic> json) {
+    return PresignedUpload(
+      attachmentId: json['attachmentId'] as String,
+      objectKey: json['objectKey'] as String,
+      uploadUrl: json['uploadUrl'] as String,
+      contentType: json['contentType'] as String,
+      maxFileBytes: (json['maxFileBytes'] as num?)?.toInt() ?? 10485760,
+      expiresAt: DateTime.parse(json['expiresAt'] as String),
+    );
+  }
+}
+
 class ChatMessage {
   final String messageId;
   final String? clientMessageId;
@@ -108,7 +165,11 @@ class ChatMessage {
   final String body;
   final ChatReplyPreview? replyTo;
   final ChatGithubMetadata? github;
+  final List<ChatAttachment> attachments;
   final DateTime createdAt;
+  final DateTime? editedAt;
+  final int version;
+  final DateTime? deletedAt;
   final bool isOptimistic;
   final MessageDeliveryStatus deliveryStatus;
 
@@ -125,7 +186,11 @@ class ChatMessage {
     required this.body,
     this.replyTo,
     this.github,
+    this.attachments = const [],
     required this.createdAt,
+    this.editedAt,
+    this.version = 0,
+    this.deletedAt,
     this.isOptimistic = false,
     this.deliveryStatus = MessageDeliveryStatus.sent,
   });
@@ -134,6 +199,10 @@ class ChatMessage {
 
   bool get isGithub => senderType == 'GITHUB';
 
+  bool get isDeleted => deletedAt != null;
+
+  bool get isEdited => editedAt != null && deletedAt == null;
+
   String get displaySender =>
       senderName ?? senderSnapshotName ?? (isSystem ? 'System' : 'Member');
 
@@ -141,6 +210,11 @@ class ChatMessage {
     String? messageId,
     String? clientMessageId,
     int? seq,
+    String? body,
+    List<ChatAttachment>? attachments,
+    DateTime? editedAt,
+    int? version,
+    DateTime? deletedAt,
     bool? isOptimistic,
     MessageDeliveryStatus? deliveryStatus,
   }) {
@@ -154,16 +228,21 @@ class ChatMessage {
       senderName: senderName,
       senderSnapshotName: senderSnapshotName,
       systemEventType: systemEventType,
-      body: body,
+      body: body ?? this.body,
       replyTo: replyTo,
       github: github,
+      attachments: attachments ?? this.attachments,
       createdAt: createdAt,
+      editedAt: editedAt ?? this.editedAt,
+      version: version ?? this.version,
+      deletedAt: deletedAt ?? this.deletedAt,
       isOptimistic: isOptimistic ?? this.isOptimistic,
       deliveryStatus: deliveryStatus ?? this.deliveryStatus,
     );
   }
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    final rawAtt = json['attachments'] as List<dynamic>? ?? const [];
     return ChatMessage(
       messageId: json['messageId'] as String,
       clientMessageId: json['clientMessageId'] as String?,
@@ -181,7 +260,17 @@ class ChatMessage {
       github: json['github'] is Map<String, dynamic>
           ? ChatGithubMetadata.fromJson(json['github'] as Map<String, dynamic>)
           : null,
+      attachments: rawAtt
+          .map((e) => ChatAttachment.fromJson(e as Map<String, dynamic>))
+          .toList(),
       createdAt: DateTime.parse(json['createdAt'] as String),
+      editedAt: json['editedAt'] != null
+          ? DateTime.parse(json['editedAt'] as String)
+          : null,
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      deletedAt: json['deletedAt'] != null
+          ? DateTime.parse(json['deletedAt'] as String)
+          : null,
       isOptimistic: false,
       deliveryStatus: MessageDeliveryStatus.sent,
     );

@@ -58,6 +58,14 @@ public final class ChatDtos {
         String body
     ) {}
 
+    public record ChatAttachmentResponse(
+        String attachmentId,
+        String fileName,
+        String contentType,
+        long sizeBytes,
+        String downloadUrl
+    ) {}
+
     public record ChatMessageResponse(
         String messageId,
         String clientMessageId,
@@ -71,8 +79,48 @@ public final class ChatDtos {
         String body,
         ChatReplyPreviewResponse replyTo,
         ChatGithubMetadata github,
-        Instant createdAt
-    ) {}
+        List<ChatAttachmentResponse> attachments,
+        Instant createdAt,
+        Instant editedAt,
+        long version,
+        Instant deletedAt
+    ) {
+        public ChatMessageResponse(
+            String messageId,
+            String clientMessageId,
+            UUID roomId,
+            long seq,
+            String senderType,
+            UUID senderUserId,
+            String senderName,
+            String senderSnapshotName,
+            String systemEventType,
+            String body,
+            ChatReplyPreviewResponse replyTo,
+            ChatGithubMetadata github,
+            Instant createdAt
+        ) {
+            this(
+                messageId,
+                clientMessageId,
+                roomId,
+                seq,
+                senderType,
+                senderUserId,
+                senderName,
+                senderSnapshotName,
+                systemEventType,
+                body,
+                replyTo,
+                github,
+                List.of(),
+                createdAt,
+                null,
+                0L,
+                null
+            );
+        }
+    }
 
     public record ChatMessagePageResponse(
         UUID roomId,
@@ -84,9 +132,34 @@ public final class ChatDtos {
     ) {}
 
     public record SendMessageRequest(
-        @NotBlank(message = "Message body is required.") String body,
+        String body,
         UUID replyToMessageId,
-        UUID clientMessageId
+        UUID clientMessageId,
+        List<UUID> attachmentIds
+    ) {
+        public SendMessageRequest(String body, UUID replyToMessageId, UUID clientMessageId) {
+            this(body, replyToMessageId, clientMessageId, null);
+        }
+    }
+
+    public record EditMessageRequest(
+        @NotBlank(message = "Message body is required.") String body,
+        Long expectedVersion
+    ) {}
+
+    public record PresignAttachmentRequest(
+        @NotBlank(message = "fileName is required.") String fileName,
+        @NotBlank(message = "contentType is required.") String contentType,
+        long sizeBytes
+    ) {}
+
+    public record PresignAttachmentResponse(
+        String attachmentId,
+        String objectKey,
+        String uploadUrl,
+        String contentType,
+        long maxFileBytes,
+        Instant expiresAt
     ) {}
 
     public record UpdateReadCursorRequest(
