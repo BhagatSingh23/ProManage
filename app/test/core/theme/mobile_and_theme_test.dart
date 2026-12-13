@@ -45,7 +45,7 @@ UserSummary _pmUser() => const UserSummary(
 
 void main() {
   testWidgets(
-    'AppShell at narrow width hides bottom-bar indicator on non-bar routes',
+    'AppShell at narrow width shows every section through the More tab',
     (tester) async {
       tester.view.physicalSize = const Size(380, 700);
       tester.view.devicePixelRatio = 1.0;
@@ -65,6 +65,58 @@ void main() {
             home: AppShell(
               currentLocation: '/settings',
               child: Text('Settings Body'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final navBar = tester.widget<NavigationBar>(
+        find.byKey(const Key('mobile_nav_bar')),
+      );
+      expect(navBar.destinations.length, 5);
+      expect(navBar.selectedIndex, 4, reason: 'Settings lives in More');
+
+      await tester.tap(find.byKey(const Key('mobile_more_tab')));
+      await tester.pumpAndSettle();
+      for (final route in [
+        '/teams',
+        '/employees',
+        '/tasks',
+        '/github',
+        '/settings',
+      ]) {
+        expect(
+          find.byKey(Key('more_$route')),
+          findsOneWidget,
+          reason: 'More tab must offer $route',
+        );
+      }
+      expect(find.byKey(const Key('more_logout')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AppShell at narrow width hides bottom-bar indicator on non-bar routes',
+    (tester) async {
+      tester.view.physicalSize = const Size(380, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => _FakeAuth(
+                AuthState(status: AuthStatus.authenticated, user: _pmUser()),
+              ),
+            ),
+            notificationApiProvider.overrideWithValue(_FakeNotifApi()),
+          ],
+          child: const MaterialApp(
+            home: AppShell(
+              currentLocation: '/hierarchy',
+              child: Text('Hierarchy Body'),
             ),
           ),
         ),

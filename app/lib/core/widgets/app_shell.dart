@@ -50,6 +50,18 @@ const List<NavItem> kMobileBottomItems = [
   ),
 ];
 
+/// Phone sections that do not fit in the bottom bar.
+///
+/// They open from the "More" tab, because a phone screen has no room for all
+/// nine sections that the desktop sidebar shows.
+const List<NavItem> kMobileMoreItems = [
+  NavItem(label: 'Teams', route: '/teams', icon: Icons.groups_outlined),
+  NavItem(label: 'Employees', route: '/employees', icon: Icons.badge_outlined),
+  NavItem(label: 'Tasks', route: '/tasks', icon: Icons.check_box_outlined),
+  NavItem(label: 'GitHub Activity', route: '/github', icon: Icons.code),
+  NavItem(label: 'Settings', route: '/settings', icon: Icons.settings_outlined),
+];
+
 class AppShell extends ConsumerStatefulWidget {
   final String currentLocation;
   final Widget child;
@@ -267,24 +279,78 @@ class _AppShellState extends ConsumerState<AppShell> {
     final bottomIdx = kMobileBottomItems.indexWhere(
       (item) => widget.currentLocation.startsWith(item.route),
     );
+    final moreIdx = kMobileMoreItems.indexWhere(
+      (item) => widget.currentLocation.startsWith(item.route),
+    );
+    final moreTabIndex = kMobileBottomItems.length;
+    final selectedIdx = bottomIdx >= 0
+        ? bottomIdx
+        : (moreIdx >= 0 ? moreTabIndex : 0);
+
+    Future<void> openMoreSheet() async {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final item in kMobileMoreItems)
+                ListTile(
+                  key: Key('more_${item.route}'),
+                  leading: withBadge(Icon(item.icon), badgeFor(item.route)),
+                  title: Text(item.label),
+                  selected: widget.currentLocation.startsWith(item.route),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    context.go(item.route);
+                  },
+                ),
+              const Divider(),
+              ListTile(
+                key: const Key('more_logout'),
+                leading: const Icon(Icons.logout),
+                title: const Text('Sign Out'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  ref.read(authControllerProvider.notifier).logout();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       drawer: Drawer(child: buildSidebarContent(closeDrawerOnTap: true)),
       body: widget.child,
       bottomNavigationBar: NavigationBar(
         key: const Key('mobile_nav_bar'),
-        selectedIndex: bottomIdx >= 0 ? bottomIdx : 0,
-        indicatorColor: bottomIdx >= 0 ? null : Colors.transparent,
+        selectedIndex: selectedIdx,
+        indicatorColor: bottomIdx >= 0 || moreIdx >= 0
+            ? null
+            : Colors.transparent,
         onDestinationSelected: (index) {
+          if (index == moreTabIndex) {
+            openMoreSheet();
+            return;
+          }
           context.go(kMobileBottomItems[index].route);
         },
-        destinations: kMobileBottomItems
-            .map(
-              (item) => NavigationDestination(
-                icon: withBadge(Icon(item.icon), badgeFor(item.route)),
-                label: item.label,
-              ),
-            )
-            .toList(),
+        destinations: [
+          ...kMobileBottomItems.map(
+            (item) => NavigationDestination(
+              icon: withBadge(Icon(item.icon), badgeFor(item.route)),
+              label: item.label,
+            ),
+          ),
+          const NavigationDestination(
+            key: Key('mobile_more_tab'),
+            icon: Icon(Icons.more_horiz),
+            label: 'More',
+          ),
+        ],
       ),
     );
   }
