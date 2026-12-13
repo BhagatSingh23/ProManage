@@ -443,6 +443,56 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
     );
   }
 
+  Future<void> _confirmDeleteTeam(TeamDetail team) async {
+    String? dialogError;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Delete ${team.name}?'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (dialogError != null)
+                  InlineErrorBanner(message: dialogError!),
+                const Text(
+                  'This deletes the team, its memberships, its chat room and its tasks. This cannot be undone.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('delete_team_confirm_button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () async {
+                try {
+                  await ref.read(teamApiProvider).deleteTeam(team.id);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  _refreshAll();
+                  if (mounted) this.context.go('/teams');
+                } on ApiException catch (e) {
+                  setDialogState(() => dialogError = e.displayMessage);
+                }
+              },
+              child: const Text('Delete Team'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
@@ -599,6 +649,23 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
                                 ),
                                 label: Text(
                                   'Archive',
+                                  style: TextStyle(
+                                    color: theme.colorScheme.error,
+                                  ),
+                                ),
+                              ),
+                            if (canManageTeamAndLead)
+                              OutlinedButton.icon(
+                                key: const Key('team_delete_button'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _confirmDeleteTeam(team),
+                                icon: Icon(
+                                  Icons.delete_forever_outlined,
+                                  color: theme.colorScheme.error,
+                                ),
+                                label: Text(
+                                  'Delete Team',
                                   style: TextStyle(
                                     color: theme.colorScheme.error,
                                   ),

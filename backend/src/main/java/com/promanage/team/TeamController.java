@@ -82,6 +82,17 @@ public class TeamController {
         return teamCommandService.updateTeam(actor, teamId, req, resolveClientIp(http));
     }
 
+    @DeleteMapping("/teams/{teamId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('PM')")
+    public void deleteTeam(
+        @AuthenticationPrincipal AuthenticatedUser actor,
+        @PathVariable UUID teamId,
+        HttpServletRequest http
+    ) {
+        teamCommandService.deleteTeam(actor, teamId, resolveClientIp(http));
+    }
+
     @PostMapping("/teams/{teamId}/archive")
     @PreAuthorize("hasRole('PM')")
     public TeamDetailResponse archiveTeam(

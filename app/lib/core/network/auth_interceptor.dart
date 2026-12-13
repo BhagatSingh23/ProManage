@@ -89,10 +89,11 @@ class AuthInterceptor extends Interceptor {
     return future;
   }
 
-  Future<String?> _performRefresh() async {
+  Future<String?> _performRefresh({int attempt = 0}) async {
     final refreshToken = await _refreshTokenStorage.readRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
-      await _clearAndExpire();
+      // No session stored: nothing to expire and no message to show.
+      _accessTokenStore.clear();
       return null;
     }
 
@@ -115,8 +116,29 @@ class AuthInterceptor extends Interceptor {
       _accessTokenStore.setAccessToken(newAccess);
       await _refreshTokenStorage.writeRefreshToken(newRefresh);
       return newAccess;
-    } catch (_) {
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == null) {
+        // Network or timeout problem: keep the session for the next try.
+        return null;
+      }
+      final rotatedElsewhere = e.response?.data
+          .toString()
+          .contains('refresh-token-already-rotated');
+      if (rotatedElsewhere == true) {
+        // Another part of the app just rotated the token and saved a new one.
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          final latest = await _refreshTokenStorage.readRefreshToken();
+          if (latest != null && latest.isNotEmpty && latest != refreshToken) {
+            return _performRefresh(attempt: 1);
+          }
+        }
+        return null;
+      }
       await _clearAndExpire();
+      return null;
+    } catch (_) {
       return null;
     }
   }

@@ -143,6 +143,9 @@ class FakeGithubApi implements GithubApi {
   String createdSecret = 'secret-once-123';
 
   final List<Map<String, dynamic>> feedCalls = [];
+
+  /// Team ids that this user cannot see. The server answers 404 for them.
+  final Set<String> hiddenTeamIds = {};
   final List<Map<String, dynamic>> upsertCalls = [];
   int listConnectionsCalls = 0;
 
@@ -271,6 +274,13 @@ class FakeGithubApi implements GithubApi {
       'limit': limit,
     });
     if (error != null) throw error!;
+    if (teamId != null && hiddenTeamIds.contains(teamId)) {
+      throw const ApiException(
+        statusCode: 404,
+        title: 'Not Found',
+        detail: 'Team not found.',
+      );
+    }
     final filtered = feedItems.where((item) {
       if (scope == 'unassigned' && !item.isUnassigned) return false;
       if (eventType != null && item.eventName != eventType) return false;

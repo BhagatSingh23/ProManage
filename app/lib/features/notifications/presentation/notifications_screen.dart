@@ -10,7 +10,8 @@ class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  ConsumerState<NotificationsScreen> createState() => _NotificationsScreenState();
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
@@ -36,14 +37,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           FilterChip(
             label: const Text('Unread only'),
             selected: state.unreadOnly,
-            onSelected: (v) =>
-                ref.read(notificationsControllerProvider.notifier).setUnreadOnly(v),
+            onSelected: (v) => ref
+                .read(notificationsControllerProvider.notifier)
+                .setUnreadOnly(v),
           ),
           const SizedBox(width: 8),
           if (state.unreadCount > 0)
             TextButton(
-              onPressed: () =>
-                  ref.read(notificationsControllerProvider.notifier).markAllRead(),
+              onPressed: () => ref
+                  .read(notificationsControllerProvider.notifier)
+                  .markAllRead(),
               child: const Text('Mark all read'),
             ),
           IconButton(
@@ -77,9 +80,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               (false, final String err) when state.items.isEmpty =>
                 ErrorStateView(
                   message: err,
-                  onRetry: () => ref
-                      .read(notificationsControllerProvider.notifier)
-                      .load(),
+                  onRetry: () =>
+                      ref.read(notificationsControllerProvider.notifier).load(),
                 ),
               _ when state.items.isEmpty => const EmptyStateView(
                 icon: Icons.notifications_none,

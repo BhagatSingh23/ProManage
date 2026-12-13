@@ -211,19 +211,39 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   }
 
   Future<void> _pickAndUploadAttachment() async {
-    final file = widget.pickFileOverride != null
-        ? await widget.pickFileOverride!()
-        : await openFile(
-            acceptedTypeGroups: const [
-              XTypeGroup(
-                label: 'Attachments',
-                extensions: ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt'],
-              ),
-            ],
-          );
+    final XFile? file;
+    try {
+      file = widget.pickFileOverride != null
+          ? await widget.pickFileOverride!()
+          : await openFile(
+              acceptedTypeGroups: const [
+                XTypeGroup(
+                  label: 'Attachments',
+                  extensions: ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt'],
+                ),
+              ],
+            );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _uploadError = 'Could not open the file picker: $e');
+      }
+      return;
+    }
     if (file == null || !mounted) return;
 
-    final bytes = await file.readAsBytes();
+    final List<int> bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _uploadError =
+              'Could not read "${file!.name}". The app is not allowed to open '
+              'that file: $e',
+        );
+      }
+      return;
+    }
     final contentType = file.mimeType ?? _inferMimeType(file.name);
     await _performUpload(
       fileName: file.name,

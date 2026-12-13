@@ -44,6 +44,7 @@ GET	/api/v1/teams	AUTHENTICATED
 GET	/api/v1/teams/{teamId}	AUTHENTICATED
 POST	/api/v1/teams	PM
 PATCH	/api/v1/teams/{teamId}	PM
+DELETE	/api/v1/teams/{teamId}	PM
 POST	/api/v1/teams/{teamId}/archive	PM
 POST	/api/v1/teams/{teamId}/members	AUTHENTICATED
 PATCH	/api/v1/teams/{teamId}/members/{employeeId}	AUTHENTICATED

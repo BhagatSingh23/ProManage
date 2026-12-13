@@ -16,6 +16,7 @@ import com.promanage.common.error.ApiException;
 import com.promanage.common.outbox.OutboxEventType;
 import com.promanage.common.outbox.OutboxPublisher;
 import com.promanage.config.AppProperties;
+import com.promanage.notification.NotificationService;
 import com.promanage.team.TeamMembershipRepository;
 import com.promanage.team.TeamMembershipStatus;
 import com.promanage.team.TeamRole;
@@ -72,6 +73,7 @@ public class ChatService {
     private final OutboxPublisher outboxPublisher;
     private final NamedParameterJdbcTemplate namedJdbcTemplate;
     private final AppProperties properties;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public ChatService(
@@ -89,6 +91,7 @@ public class ChatService {
         OutboxPublisher outboxPublisher,
         NamedParameterJdbcTemplate namedJdbcTemplate,
         AppProperties properties,
+        NotificationService notificationService,
         Clock clock
     ) {
         this.chatRoomRepository = chatRoomRepository;
@@ -105,6 +108,7 @@ public class ChatService {
         this.outboxPublisher = outboxPublisher;
         this.namedJdbcTemplate = namedJdbcTemplate;
         this.properties = properties;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -445,6 +449,9 @@ public class ChatService {
         long latestSeq = loadSingleRoomLatestSeq(roomId);
         long unreadCount = computeUnreadCount(roomId, actor.userId(), finalCursor.getLastReadSeq(), latestSeq);
         cacheService.cacheSingleUnreadCount(actor.userId(), roomId, unreadCount);
+        if (unreadCount == 0) {
+            notificationService.markChatRoomRead(actor.userId(), roomId);
+        }
 
         realtimePublisher.publishRoomEnvelope(
             roomId,

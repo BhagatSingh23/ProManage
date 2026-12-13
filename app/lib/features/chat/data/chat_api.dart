@@ -23,7 +23,9 @@ class ChatApi {
 
   Future<String> fetchWsTicket() async {
     try {
-      final response = await _dio.post<Map<String, dynamic>>('/api/v1/ws/ticket');
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/v1/ws/ticket',
+      );
       final ticket = response.data?['ticket'] as String?;
       if (ticket == null || ticket.isEmpty) {
         throw const ApiException(
@@ -142,10 +144,7 @@ class ChatApi {
     try {
       final response = await _dio.patch<Map<String, dynamic>>(
         '/api/v1/chats/$roomId/messages/$messageId',
-        data: {
-          'body': body,
-          'expectedVersion': ?expectedVersion,
-        },
+        data: {'body': body, 'expectedVersion': ?expectedVersion},
       );
       return ChatMessage.fromJson(response.data!);
     } on DioException catch (e) {
@@ -210,7 +209,15 @@ class ChatApi {
     String contentType, {
     void Function(int sent, int total)? onProgress,
   }) async {
-    final plainDio = Dio();
+    // A plain client for the storage server. Time limits make a dead or blocked
+    // upload fail with a clear error instead of spinning for ever.
+    final plainDio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 30),
+      ),
+    );
     try {
       await plainDio.put<void>(
         uploadUrl,

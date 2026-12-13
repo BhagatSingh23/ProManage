@@ -7,6 +7,7 @@ import com.promanage.common.outbox.OutboxEventType;
 import com.promanage.common.outbox.OutboxPublisher;
 import com.promanage.project.ProjectEntity;
 import com.promanage.project.ProjectRepository;
+import com.promanage.task.TaskRepository;
 import com.promanage.team.TeamDtos.AddTeamMemberRequest;
 import com.promanage.team.TeamDtos.AssignLeadRequest;
 import com.promanage.team.TeamDtos.CreateTeamRequest;
@@ -35,6 +36,7 @@ public class TeamCommandService {
     private final TeamMembershipRepository membershipRepository;
     private final EmployeeRepository employeeRepository;
     private final ProjectRepository projectRepository;
+    private final TaskRepository taskRepository;
     private final TeamQueryService teamQueryService;
     private final AuditService auditService;
     private final OutboxPublisher outboxPublisher;
@@ -45,6 +47,7 @@ public class TeamCommandService {
         TeamMembershipRepository membershipRepository,
         EmployeeRepository employeeRepository,
         ProjectRepository projectRepository,
+        TaskRepository taskRepository,
         TeamQueryService teamQueryService,
         AuditService auditService,
         OutboxPublisher outboxPublisher,
@@ -54,6 +57,7 @@ public class TeamCommandService {
         this.membershipRepository = membershipRepository;
         this.employeeRepository = employeeRepository;
         this.projectRepository = projectRepository;
+        this.taskRepository = taskRepository;
         this.teamQueryService = teamQueryService;
         this.auditService = auditService;
         this.outboxPublisher = outboxPublisher;
@@ -165,6 +169,37 @@ public class TeamCommandService {
         );
 
         return teamQueryService.buildTeamDetail(team);
+    }
+
+    @Transactional
+    public void deleteTeam(AuthenticatedUser actor, UUID teamId, String clientIp) {
+        TeamEntity team = teamRepository.findByIdForUpdate(teamId)
+            .orElseThrow(() -> ApiException.notFound("team-not-found", "Not Found", "Team not found."));
+
+        int deletedTasks = taskRepository.deleteByTeamId(teamId);
+
+        auditService.record(
+            team.getProjectId(),
+            actor.userId(),
+            actor.email(),
+            "TEAM_DELETED",
+            "TEAM",
+            teamId.toString(),
+            clientIp,
+            Map.of("name", team.getName(), "slug", team.getSlug(), "deletedTasks", deletedTasks)
+        );
+
+        outboxPublisher.enqueue(
+            team.getProjectId(),
+            "TEAM",
+            teamId.toString(),
+            teamId.toString(),
+            OutboxEventType.TEAM_DELETED,
+            Map.of("teamId", teamId.toString(), "name", team.getName())
+        );
+
+        teamRepository.delete(team);
+        teamRepository.flush();
     }
 
     @Transactional

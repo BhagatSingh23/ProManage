@@ -16,6 +16,7 @@ public final class OutboxEventType {
     public static final String TEAM_CREATED = "TEAM_CREATED";
     public static final String TEAM_RENAMED = "TEAM_RENAMED";
     public static final String TEAM_ARCHIVED = "TEAM_ARCHIVED";
+    public static final String TEAM_DELETED = "TEAM_DELETED";
     public static final String TEAM_MEMBER_ADDED = "TEAM_MEMBER_ADDED";
     public static final String TEAM_MEMBER_ROLE_CHANGED = "TEAM_MEMBER_ROLE_CHANGED";
     public static final String TEAM_MEMBER_REMOVED = "TEAM_MEMBER_REMOVED";

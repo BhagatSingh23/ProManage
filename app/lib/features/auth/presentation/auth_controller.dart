@@ -14,7 +14,17 @@ class AuthController extends Notifier<AuthState> {
     return const AuthState.initializing();
   }
 
+  bool _restoring = false;
+
+  /// Sign-out revokes the tokens on the server. Requests that were already in
+  /// flight can then answer 401 and ask to refresh. Do not turn those into a
+  /// "session expired" message right after the user signed out on purpose.
+  DateTime? _ignoreExpiryUntil;
+
   Future<void> restoreSession() async {
+    if (_restoring) return;
+    _restoring = true;
+
     final refreshStorage = ref.read(refreshTokenStorageProvider);
     final accessStore = ref.read(accessTokenStoreProvider);
     final authApi = ref.read(authApiProvider);
@@ -30,10 +40,19 @@ class AuthController extends Notifier<AuthState> {
       accessStore.setAccessToken(tokens.accessToken);
       await refreshStorage.writeRefreshToken(tokens.refreshToken);
       state = AuthState.authenticated(tokens.user);
+    } on ApiException catch (e) {
+      accessStore.clear();
+      // Keep the stored token when the server or the network is unavailable, so
+      // the next launch can try again. Delete it only when it is rejected.
+      if (e.statusCode != null && e.statusCode! >= 400 && e.statusCode! < 500) {
+        await refreshStorage.clearRefreshToken();
+      }
+      state = const AuthState.unauthenticated();
     } catch (_) {
       accessStore.clear();
-      await refreshStorage.clearRefreshToken();
       state = const AuthState.unauthenticated();
+    } finally {
+      _restoring = false;
     }
   }
 
@@ -45,6 +64,7 @@ class AuthController extends Notifier<AuthState> {
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final res = await authApi.login(email: email, password: password);
+      _ignoreExpiryUntil = null;
       accessStore.setAccessToken(res.accessToken);
       await refreshStorage.writeRefreshToken(res.refreshToken);
       state = AuthState.authenticated(res.user);
@@ -65,6 +85,7 @@ class AuthController extends Notifier<AuthState> {
     final refreshStorage = ref.read(refreshTokenStorageProvider);
     final authApi = ref.read(authApiProvider);
 
+    _ignoreExpiryUntil = DateTime.now().add(const Duration(seconds: 20));
     try {
       final refreshToken = await refreshStorage.readRefreshToken();
       if (refreshToken != null && refreshToken.isNotEmpty) {
@@ -90,6 +111,11 @@ class AuthController extends Notifier<AuthState> {
   }
 
   void markSessionExpired() {
+    // A 401 can arrive after a normal sign-out, or while the user is already
+    // signed out. Do not show "session expired" in those cases.
+    if (state.status != AuthStatus.authenticated) return;
+    final ignoreUntil = _ignoreExpiryUntil;
+    if (ignoreUntil != null && DateTime.now().isBefore(ignoreUntil)) return;
     ref.read(accessTokenStoreProvider).clear();
     state = const AuthState.unauthenticated(
       errorMessage: 'Your session has expired. Please sign in again.',

@@ -110,4 +110,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No GitHub activity yet'), findsOneWidget);
   });
+
+  test('a team the user cannot see is dropped instead of an error', () async {
+    final api = FakeGithubApi(feedItems: [githubFeedItem()]);
+    api.hiddenTeamIds.add('team-hidden');
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          () => FakeAuthController(employeeAuthState),
+        ),
+        githubApiProvider.overrideWithValue(api),
+        githubTeamsProvider.overrideWithValue(
+          AsyncData([githubTeamSummary()]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(githubFeedProvider, (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+
+    await container.read(githubFeedProvider.notifier).setTeam('team-hidden');
+
+    final state = container.read(githubFeedProvider);
+    expect(state.teamId, isNull);
+    expect(state.errorMessage, isNull);
+    expect(state.items, isNotEmpty);
+    expect(api.feedCalls.last.containsKey('teamId'), isFalse);
+  });
 }

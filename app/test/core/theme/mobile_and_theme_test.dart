@@ -59,6 +59,7 @@ void main() {
                 AuthState(status: AuthStatus.authenticated, user: _pmUser()),
               ),
             ),
+            notificationApiProvider.overrideWithValue(_FakeNotifApi()),
           ],
           child: const MaterialApp(
             home: AppShell(
@@ -83,6 +84,7 @@ void main() {
                 AuthState(status: AuthStatus.authenticated, user: _pmUser()),
               ),
             ),
+            notificationApiProvider.overrideWithValue(_FakeNotifApi()),
           ],
           child: const MaterialApp(
             home: AppShell(

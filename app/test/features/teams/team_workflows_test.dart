@@ -327,6 +327,9 @@ class _FakeTeamApi implements TeamApi {
   Future<TeamDetail> archiveTeam(String teamId) => throw UnimplementedError();
 
   @override
+  Future<void> deleteTeam(String teamId) => throw UnimplementedError();
+
+  @override
   Future<TeamDetail> transferMember({
     required String fromTeamId,
     required String toTeamId,

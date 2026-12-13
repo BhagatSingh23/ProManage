@@ -31,4 +31,20 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying
     @Query("UPDATE NotificationEntity n SET n.readAt = :now WHERE n.userId = :userId AND n.readAt IS NULL")
     int markAllRead(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+        UPDATE NotificationEntity n
+        SET n.readAt = :now
+        WHERE n.userId = :userId
+          AND n.kind = :kind
+          AND n.linkRoute = :linkRoute
+          AND n.readAt IS NULL
+        """)
+    int markKindAndLinkRead(
+        @Param("userId") UUID userId,
+        @Param("kind") String kind,
+        @Param("linkRoute") String linkRoute,
+        @Param("now") Instant now
+    );
 }

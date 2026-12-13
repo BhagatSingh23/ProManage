@@ -29,6 +29,8 @@ abstract class TeamApi {
 
   Future<TeamDetail> archiveTeam(String teamId);
 
+  Future<void> deleteTeam(String teamId);
+
   Future<TeamMember> addMember(
     String teamId, {
     required String employeeId,
@@ -155,6 +157,15 @@ class DioTeamApi implements TeamApi {
         '/api/v1/teams/$teamId/archive',
       );
       return TeamDetail.fromJson(res.data!);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  @override
+  Future<void> deleteTeam(String teamId) async {
+    try {
+      await _dio.delete<void>('/api/v1/teams/$teamId');
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

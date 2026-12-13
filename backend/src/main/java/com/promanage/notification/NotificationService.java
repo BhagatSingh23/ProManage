@@ -81,6 +81,20 @@ public class NotificationService {
         return new NotificationDtos.UnreadCountResponse(0L);
     }
 
+    /**
+     * Marks the unread chat notification of one room as read, because the user
+     * has opened that room and read it to the end.
+     */
+    @Transactional
+    public int markChatRoomRead(UUID userId, UUID roomId) {
+        return notificationRepository.markKindAndLinkRead(
+            userId,
+            "CHAT_MESSAGE",
+            "/chats/" + roomId,
+            clock.instant()
+        );
+    }
+
     @Transactional
     public boolean createIdempotent(
         UUID outboxEventId,

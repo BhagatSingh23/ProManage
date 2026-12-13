@@ -8,6 +8,7 @@ import 'package:promanage_app/core/widgets/status_badges.dart';
 import 'package:promanage_app/features/auth/data/auth_api.dart';
 import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
 import 'package:promanage_app/features/dashboard/presentation/dashboard_controller.dart';
+import 'package:promanage_app/features/notifications/presentation/notification_permission_controller.dart';
 import 'package:promanage_app/features/projects/data/project_models.dart';
 import 'package:promanage_app/features/projects/presentation/project_controller.dart';
 import 'package:promanage_app/features/settings/data/admin_api.dart';
@@ -81,6 +82,8 @@ class _UserSettingsTab extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
+        const _NotificationSettingsCard(),
+        const SizedBox(height: 12),
         Card(
           child: ListTile(
             key: const Key('settings_change_password_tile'),
@@ -131,9 +134,7 @@ class _UserSettingsTab extends ConsumerWidget {
                 if (error != null) ...[
                   Text(
                     error!,
-                    style: TextStyle(
-                      color: Theme.of(ctx).colorScheme.error,
-                    ),
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -168,7 +169,10 @@ class _UserSettingsTab extends ConsumerWidget {
                   ? null
                   : () async {
                       if (nextCtrl.text.length < 8) {
-                        setState(() => error = 'New password must be at least 8 characters.');
+                        setState(
+                          () => error =
+                              'New password must be at least 8 characters.',
+                        );
                         return;
                       }
                       setState(() {
@@ -176,17 +180,20 @@ class _UserSettingsTab extends ConsumerWidget {
                         error = null;
                       });
                       try {
-                        final msg = await ref.read(authApiProvider).changePassword(
+                        final msg = await ref
+                            .read(authApiProvider)
+                            .changePassword(
                               currentPassword: currentCtrl.text,
                               newPassword: nextCtrl.text,
                             );
                         if (ctx.mounted) Navigator.of(ctx).pop();
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(msg)),
-                          );
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(msg)));
                         }
-                        await ref.read(authControllerProvider.notifier).logout();
+                        await ref
+                            .read(authControllerProvider.notifier)
+                            .logout();
                       } on ApiException catch (e) {
                         setState(() {
                           saving = false;
@@ -234,11 +241,80 @@ class _UserSettingsTab extends ConsumerWidget {
       await ref.read(authControllerProvider.notifier).logout();
     } on ApiException catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.detail)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.detail)));
       }
     }
+  }
+}
+
+/// Switch for desktop alerts, plus the operating system permission state.
+class _NotificationSettingsCard extends ConsumerStatefulWidget {
+  const _NotificationSettingsCard();
+
+  @override
+  ConsumerState<_NotificationSettingsCard> createState() =>
+      _NotificationSettingsCardState();
+}
+
+class _NotificationSettingsCardState
+    extends ConsumerState<_NotificationSettingsCard> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(notificationPermissionProvider.notifier).refreshPermission();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = ref.watch(notificationPermissionProvider);
+    final permissions = ref.read(notificationPermissionProvider.notifier);
+    final blocked =
+        alerts.enabled && alerts.permissionChecked && !alerts.granted;
+
+    return Card(
+      child: Column(
+        children: [
+          SwitchListTile(
+            key: const Key('settings_alerts_switch'),
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: const Text('Desktop alerts'),
+            subtitle: Text(
+              !alerts.enabled
+                  ? 'Alerts are off on this device.'
+                  : blocked
+                  ? 'macOS blocks alerts for ProManage.'
+                  : 'ProManage shows alerts on this device.',
+            ),
+            value: alerts.enabled,
+            onChanged: alerts.busy ? null : permissions.setEnabled,
+          ),
+          if (blocked)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Open System Settings, go to Notifications, select '
+                      'ProManage and allow alerts. Then press "Ask again".',
+                      key: const Key('settings_alerts_blocked_text'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('settings_alerts_permission_button'),
+                    onPressed: () => permissions.request(),
+                    child: const Text('Ask again'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -327,107 +403,116 @@ class _ProjectSettingsTabState extends ConsumerState<_ProjectSettingsTab> {
           );
         }
         _syncFrom(project);
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Project Settings',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Slug: ${project.slug} (cannot be changed)',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 16),
-                      if (_error != null) ...[
-                        InlineErrorBanner(message: _error!),
-                        const SizedBox(height: 12),
-                      ],
-                      if (_success != null) ...[
-                        Container(
-                          key: const Key('project_settings_success'),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(8),
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Project Settings',
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          child: Text(_success!),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      TextFormField(
-                        key: const Key('project_settings_name_field'),
-                        controller: _nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Project Name',
-                        ),
-                        validator: (v) {
-                          final value = v?.trim() ?? '';
-                          if (value.isEmpty) return 'Project name is required';
-                          if (value.length > 150) {
-                            return 'Project name must be 1 to 150 characters';
-                          }
-                          return null;
-                        },
+                          const SizedBox(height: 4),
+                          Text(
+                            'Slug: ${project.slug} (cannot be changed)',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 16),
+                          if (_error != null) ...[
+                            InlineErrorBanner(message: _error!),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_success != null) ...[
+                            Container(
+                              key: const Key('project_settings_success'),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(_success!),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          TextFormField(
+                            key: const Key('project_settings_name_field'),
+                            controller: _nameCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Project Name',
+                            ),
+                            validator: (v) {
+                              final value = v?.trim() ?? '';
+                              if (value.isEmpty) {
+                                return 'Project name is required';
+                              }
+                              if (value.length > 150) {
+                                return 'Project name must be 1 to 150 characters';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            key: const Key(
+                              'project_settings_description_field',
+                            ),
+                            controller: _descCtrl,
+                            maxLines: 3,
+                            maxLength: 2000,
+                            decoration: const InputDecoration(
+                              labelText: 'Description (optional)',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton(
+                              key: const Key('project_settings_save_button'),
+                              onPressed: _saving ? null : _save,
+                              child: _saving
+                                  ? const SizedBox(
+                                      height: 18,
+                                      width: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text('Save Changes'),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        key: const Key('project_settings_description_field'),
-                        controller: _descCtrl,
-                        maxLines: 3,
-                        maxLength: 2000,
-                        decoration: const InputDecoration(
-                          labelText: 'Description (optional)',
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton(
-                          key: const Key('project_settings_save_button'),
-                          onPressed: _saving ? null : _save,
-                          child: _saving
-                              ? const SizedBox(
-                                  height: 18,
-                                  width: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Save Changes'),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.account_tree_outlined),
-                title: const Text('PM Ownership & Hierarchy'),
-                subtitle: const Text(
-                  'Manage project teams and atomic PM transfer.',
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.account_tree_outlined),
+                    title: const Text('PM Ownership & Hierarchy'),
+                    subtitle: const Text(
+                      'Manage project teams and atomic PM transfer.',
+                    ),
+                    trailing: OutlinedButton(
+                      onPressed: () => context.go('/hierarchy'),
+                      child: const Text('Open Hierarchy'),
+                    ),
+                  ),
                 ),
-                trailing: OutlinedButton(
-                  onPressed: () => context.go('/hierarchy'),
-                  child: const Text('Open Hierarchy'),
-                ),
-              ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -472,7 +557,9 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
       _error = null;
     });
     try {
-      final res = await ref.read(adminApiProvider).listAuditLogs(
+      final res = await ref
+          .read(adminApiProvider)
+          .listAuditLogs(
             action: _actionCtrl.text.trim(),
             targetType: _targetCtrl.text.trim(),
             targetId: _targetIdCtrl.text.trim(),
@@ -485,10 +572,17 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
           _loading = false;
         });
       }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.displayMessage;
+          _loading = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = 'Could not load the audit log. $e';
           _loading = false;
         });
       }
@@ -584,7 +678,9 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
                           final entry = _data!.items[i];
                           return Card(
                             child: ListTile(
-                              title: Text('${entry.action} (${entry.targetType})'),
+                              title: Text(
+                                '${entry.action} (${entry.targetType})',
+                              ),
                               subtitle: Text(
                                 '${entry.actorEmail ?? 'system'} • ${entry.targetId}'
                                 '${entry.metadata.isNotEmpty ? ' • ${entry.metadata}' : ''}',
@@ -610,7 +706,9 @@ class _AuditViewerTabState extends ConsumerState<_AuditViewerTab> {
                                 : null,
                             child: const Text('Previous'),
                           ),
-                          Text('Page ${_page + 1} of ${_data!.totalPages == 0 ? 1 : _data!.totalPages}'),
+                          Text(
+                            'Page ${_page + 1} of ${_data!.totalPages == 0 ? 1 : _data!.totalPages}',
+                          ),
                           TextButton(
                             onPressed: _page + 1 < _data!.totalPages
                                 ? () {
@@ -667,10 +765,17 @@ class _DlqConsoleTabState extends ConsumerState<_DlqConsoleTab> {
           _loading = false;
         });
       }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.displayMessage;
+          _loading = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = 'Could not load the DLQ console. $e';
           _loading = false;
         });
       }
@@ -770,7 +875,9 @@ class _DlqConsoleTabState extends ConsumerState<_DlqConsoleTab> {
                     final item = _items[i];
                     return Card(
                       child: ListTile(
-                        title: Text('${item.eventType} (${item.attempts}/${item.maxAttempts})'),
+                        title: Text(
+                          '${item.eventType} (${item.attempts}/${item.maxAttempts})',
+                        ),
                         subtitle: Text(item.lastError ?? 'No error message'),
                         trailing: OutlinedButton(
                           onPressed: () => _confirmAndRetry(item),

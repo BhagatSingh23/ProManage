@@ -44,7 +44,8 @@ abstract class ChatSocketTransport {
 
 class IoChatSocketTransport implements ChatSocketTransport {
   final WebSocket _socket;
-  final StreamController<String> _messages = StreamController<String>.broadcast();
+  final StreamController<String> _messages =
+      StreamController<String>.broadcast();
   final Completer<void> _done = Completer<void>();
 
   IoChatSocketTransport._(this._socket) {
@@ -383,7 +384,8 @@ class ChatWsClient {
               entry.key: (entry.value as num).toInt(),
           };
           final knownRooms = <String>[
-            for (final id in payload['knownRooms'] as List<dynamic>? ?? const [])
+            for (final id
+                in payload['knownRooms'] as List<dynamic>? ?? const [])
               id.toString(),
           ];
           _events.add(WsHeartbeatEvent(parsed, knownRooms: knownRooms));
@@ -496,17 +498,12 @@ class ChatWsClient {
 
   void syncRoom(String roomId, {int? afterSeq}) {
     if (!isConnected) return;
-    _sendFrame('room.sync', {
-      'roomId': roomId,
-      'afterSeq': ?afterSeq,
-    });
+    _sendFrame('room.sync', {'roomId': roomId, 'afterSeq': ?afterSeq});
   }
 
   void focusRoom(String? roomId) {
     if (!isConnected) return;
-    _sendFrame('room.focus', {
-      'roomId': roomId,
-    });
+    _sendFrame('room.focus', {'roomId': roomId});
   }
 
   void syncRooms(Map<String, int> afterSeqByRoom) {

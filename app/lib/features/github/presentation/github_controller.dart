@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:promanage_app/core/network/api_exception.dart';
+import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
 import 'package:promanage_app/features/github/data/github_api.dart';
 import 'package:promanage_app/features/github/data/github_models.dart';
 import 'package:promanage_app/features/teams/data/team_api.dart';
@@ -60,6 +61,22 @@ class GithubFeedState {
 class GithubFeedController extends Notifier<GithubFeedState> {
   @override
   GithubFeedState build() {
+    // Start clean when another user signs in. A filter or an activity item that
+    // belonged to the previous account must never stay on screen.
+    ref.watch(authControllerProvider.select((s) => s.user?.id));
+
+    // A member can only read the activity of their own teams. Drop a team
+    // filter that the current user cannot see, instead of showing the server
+    // error "Team not found." on the screen.
+    ref.listen(githubTeamsProvider, (_, next) {
+      final teams = next.asData?.value;
+      final selected = state.teamId;
+      if (teams == null || selected == null) return;
+      if (teams.any((team) => team.id == selected)) return;
+      state = state.copyWith(clearTeam: true);
+      Future.microtask(loadFirstPage);
+    });
+
     Future.microtask(loadFirstPage);
     return const GithubFeedState(isLoading: true);
   }
@@ -82,6 +99,12 @@ class GithubFeedController extends Notifier<GithubFeedState> {
         isLoading: false,
       );
     } on ApiException catch (e) {
+      if (e.statusCode == 404 && state.teamId != null) {
+        // The selected team is not visible to this user any more. Show all of
+        // their activity instead of a dead end.
+        state = state.copyWith(clearTeam: true);
+        return loadFirstPage();
+      }
       state = state.copyWith(isLoading: false, errorMessage: e.displayMessage);
     } catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
@@ -195,6 +218,9 @@ final githubMappingsProvider =
     });
 
 final githubTeamsProvider = FutureProvider<List<TeamSummary>>((ref) async {
+  // Fetch again for each signed-in user: a project manager sees every team,
+  // a member sees only their own teams.
+  ref.watch(authControllerProvider.select((s) => s.user?.id));
   final api = ref.read(teamApiProvider);
   final all = <TeamSummary>[];
   var page = 0;

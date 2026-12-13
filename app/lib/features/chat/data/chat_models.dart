@@ -76,8 +76,7 @@ class ChatGithubMetadata {
     this.deliveryId,
   });
 
-  bool get hasSafeLink =>
-      url != null && url!.startsWith('https://github.com/');
+  bool get hasSafeLink => url != null && url!.startsWith('https://github.com/');
 
   factory ChatGithubMetadata.fromJson(Map<String, dynamic> json) {
     return ChatGithubMetadata(

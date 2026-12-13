@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -25,4 +26,10 @@ public interface TaskRepository extends JpaRepository<TaskEntity, UUID> {
         @Param("assigneeEmployeeId") UUID assigneeEmployeeId,
         Pageable pageable
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM TaskEntity t WHERE t.teamId = :teamId")
+    int deleteByTeamId(@Param("teamId") UUID teamId);
+
+    long countByTeamId(UUID teamId);
 }

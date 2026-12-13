@@ -7,6 +7,7 @@ import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
 import 'package:promanage_app/features/chat/data/chat_api.dart';
 import 'package:promanage_app/features/chat/data/chat_models.dart';
 import 'package:promanage_app/features/chat/data/chat_ws_client.dart';
+import 'package:promanage_app/features/notifications/presentation/notification_controller.dart';
 
 class ChatRoomTimelineState {
   final List<ChatMessage> messages;
@@ -539,6 +540,16 @@ class ChatController extends Notifier<ChatRoomsState> {
       rooms: updatedRooms,
       timelines: {...state.timelines, roomId: updatedTimeline},
     );
+
+    // The room is read to the end, so its chat notification is read too.
+    final room = state.rooms.where((r) => r.id == roomId).firstOrNull;
+    if (room != null && maxVisible.seq >= room.latestSeq) {
+      unawaited(
+        ref
+            .read(notificationsControllerProvider.notifier)
+            .markChatRoomRead(roomId),
+      );
+    }
 
     if (_ws.isConnected) {
       _ws.sendReadUpdate(roomId, maxVisible.messageId);

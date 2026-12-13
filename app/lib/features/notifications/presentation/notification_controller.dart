@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:promanage_app/core/network/api_exception.dart';
+import 'package:promanage_app/core/notifications/local_notifications.dart';
 import 'package:promanage_app/features/auth/domain/auth_state.dart';
 import 'package:promanage_app/features/auth/presentation/auth_controller.dart';
 import 'package:promanage_app/features/notifications/data/notification_api.dart';
 import 'package:promanage_app/features/notifications/data/notification_models.dart';
+import 'package:promanage_app/features/notifications/presentation/notification_permission_controller.dart';
 
 class NotificationsState {
   final List<AppNotification> items;
@@ -66,6 +68,8 @@ class NotificationsState {
 class NotificationsController extends Notifier<NotificationsState> {
   Timer? _pollTimer;
   String? _loadedUserId;
+  final Set<String> _alertedIds = <String>{};
+  bool _alertsPrimed = false;
 
   @override
   NotificationsState build() {
@@ -89,6 +93,8 @@ class NotificationsController extends Notifier<NotificationsState> {
       _loadedUserId = null;
       _pollTimer?.cancel();
       _pollTimer = null;
+      _alertedIds.clear();
+      _alertsPrimed = false;
       return const NotificationsState();
     }
   }
@@ -101,13 +107,18 @@ class NotificationsController extends Notifier<NotificationsState> {
   }
 
   Future<void> load() async {
-    state = state.copyWith(isLoading: true, clearError: true, clearActionError: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearActionError: true,
+    );
     try {
       final page = await _api.listNotifications(
         unreadOnly: state.unreadOnly,
         page: 0,
         size: 50,
       );
+      if (!ref.mounted) return;
       state = state.copyWith(
         items: page.items,
         unreadCount: page.unreadCount,
@@ -116,9 +127,12 @@ class NotificationsController extends Notifier<NotificationsState> {
         totalPages: page.totalPages,
         isLoading: false,
       );
+      unawaited(_alertForNewUnread(page.items));
     } on ApiException catch (e) {
+      if (!ref.mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.detail);
     } catch (e) {
+      if (!ref.mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -134,6 +148,7 @@ class NotificationsController extends Notifier<NotificationsState> {
         page: state.page + 1,
         size: 50,
       );
+      if (!ref.mounted) return;
       state = state.copyWith(
         items: [...state.items, ...next.items],
         unreadCount: next.unreadCount,
@@ -153,6 +168,7 @@ class NotificationsController extends Notifier<NotificationsState> {
     state = state.copyWith(clearActionError: true);
     try {
       final updated = await _api.markRead(notificationId);
+      if (!ref.mounted) return;
       final nextItems = state.unreadOnly
           ? state.items.where((n) => n.id != notificationId).toList()
           : [
@@ -164,7 +180,40 @@ class NotificationsController extends Notifier<NotificationsState> {
     } on ApiException catch (e) {
       state = state.copyWith(actionError: e.displayMessage);
     } catch (_) {
-      state = state.copyWith(actionError: 'Failed to mark notification as read.');
+      state = state.copyWith(
+        actionError: 'Failed to mark notification as read.',
+      );
+    }
+  }
+
+  /// Clears the chat notification of one room after the user reads that room
+  /// to the end.
+  Future<void> markChatRoomRead(String roomId) async {
+    final route = '/chats/$roomId';
+    final targets = [
+      for (final n in state.items)
+        if (n.isUnread && n.kind == 'CHAT_MESSAGE' && n.linkRoute == route) n,
+    ];
+    if (targets.isEmpty) return;
+
+    final now = DateTime.now().toUtc();
+    final markedIds = targets.map((n) => n.id).toSet();
+    state = state.copyWith(
+      items: [
+        for (final n in state.items)
+          if (markedIds.contains(n.id)) n.copyWith(readAt: now) else n,
+      ],
+      unreadCount: state.unreadCount - targets.length < 0
+          ? 0
+          : state.unreadCount - targets.length,
+    );
+
+    for (final n in targets) {
+      try {
+        await _api.markRead(n.id);
+      } catch (_) {
+        // Non-fatal; the next load brings the real state back.
+      }
     }
   }
 
@@ -172,6 +221,7 @@ class NotificationsController extends Notifier<NotificationsState> {
     state = state.copyWith(clearActionError: true);
     try {
       await _api.markAllRead();
+      if (!ref.mounted) return;
       final now = DateTime.now().toUtc();
       state = state.copyWith(
         items: state.unreadOnly
@@ -182,12 +232,47 @@ class NotificationsController extends Notifier<NotificationsState> {
     } on ApiException catch (e) {
       state = state.copyWith(actionError: e.displayMessage);
     } catch (_) {
-      state = state.copyWith(actionError: 'Failed to mark all notifications as read.');
+      state = state.copyWith(
+        actionError: 'Failed to mark all notifications as read.',
+      );
     }
   }
 
   void clearActionError() {
     state = state.copyWith(clearActionError: true);
+  }
+
+  /// Shows an operating system alert for unread notifications that appear
+  /// after the first load.
+  Future<void> _alertForNewUnread(List<AppNotification> items) async {
+    if (!ref.read(notificationPermissionProvider).enabled) {
+      // The user turned desktop alerts off in Settings.
+      return;
+    }
+    final unread = items.where((n) => n.isUnread).toList();
+    if (!_alertsPrimed) {
+      _alertedIds.addAll(unread.map((n) => n.id));
+      _alertsPrimed = true;
+      return;
+    }
+    final fresh = [
+      for (final n in unread)
+        if (_alertedIds.add(n.id)) n,
+    ];
+    if (fresh.isEmpty) {
+      return;
+    }
+    final notifier = ref.read(localNotificationsProvider);
+    if (!await notifier.hasPermission() || !ref.mounted) {
+      return;
+    }
+    final newest = fresh.first;
+    final extra = fresh.length - 1;
+    await notifier.show(
+      title: newest.title,
+      body: extra > 0 ? '${newest.body} (+$extra more)' : newest.body,
+      route: newest.linkRoute,
+    );
   }
 }
 
