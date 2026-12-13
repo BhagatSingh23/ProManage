@@ -72,11 +72,19 @@ class PluginLocalNotifications implements LocalNotifications {
         requestSoundPermission: false,
       );
       const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const linux = LinuxInitializationSettings(defaultActionName: 'Open');
+      const windows = WindowsInitializationSettings(
+        appName: 'ProManage',
+        appUserModelId: 'com.promanage.ProManage',
+        guid: 'b7c3f2b0-9a1e-4c2d-8e6f-3a5b7c9d1e2f',
+      );
       await _plugin.initialize(
         settings: const InitializationSettings(
           android: android,
           iOS: darwin,
           macOS: darwin,
+          linux: linux,
+          windows: windows,
         ),
       );
       _initialized = true;
@@ -118,6 +126,10 @@ class PluginLocalNotifications implements LocalNotifications {
                 AndroidFlutterLocalNotificationsPlugin
               >();
           return await impl?.requestNotificationsPermission() ?? false;
+        case TargetPlatform.linux:
+        case TargetPlatform.windows:
+          // These systems have no per-app permission prompt.
+          return _initialized;
         default:
           return false;
       }
@@ -184,6 +196,8 @@ class PluginLocalNotifications implements LocalNotifications {
       ),
       iOS: DarwinNotificationDetails(),
       macOS: DarwinNotificationDetails(),
+      linux: LinuxNotificationDetails(),
+      windows: WindowsNotificationDetails(),
     );
     try {
       await _plugin.show(

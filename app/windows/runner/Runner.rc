@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.promanage" "\0"
-            VALUE "FileDescription", "promanage_app" "\0"
+            VALUE "FileDescription", "ProManage" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "promanage_app" "\0"
+            VALUE "InternalName", "ProManage" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.promanage. All rights reserved." "\0"
             VALUE "OriginalFilename", "promanage_app.exe" "\0"
-            VALUE "ProductName", "promanage_app" "\0"
+            VALUE "ProductName", "ProManage" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

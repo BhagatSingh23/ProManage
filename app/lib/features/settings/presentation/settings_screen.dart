@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -248,6 +249,28 @@ class _UserSettingsTab extends ConsumerWidget {
   }
 }
 
+/// Steps the user must take in this system to allow alerts.
+String _allowAlertsHint() {
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.macOS:
+      return 'Open System Settings, go to Notifications, select ProManage '
+          'and allow alerts. Then press "Ask again".';
+    case TargetPlatform.windows:
+      return 'Open Settings, go to System, then Notifications, and turn on '
+          'notifications for ProManage. Then press "Ask again".';
+    case TargetPlatform.linux:
+      return 'Open your system notification settings and allow alerts for '
+          'ProManage. Then press "Ask again".';
+    case TargetPlatform.android:
+      return 'Open Settings, go to Apps, then ProManage, then Notifications, '
+          'and allow alerts. Then press "Ask again".';
+    case TargetPlatform.iOS:
+    case TargetPlatform.fuchsia:
+      return 'Open Settings, go to Notifications, select ProManage and allow '
+          'alerts. Then press "Ask again".';
+  }
+}
+
 /// Switch for desktop alerts, plus the operating system permission state.
 class _NotificationSettingsCard extends ConsumerStatefulWidget {
   const _NotificationSettingsCard();
@@ -285,7 +308,7 @@ class _NotificationSettingsCardState
               !alerts.enabled
                   ? 'Alerts are off on this device.'
                   : blocked
-                  ? 'macOS blocks alerts for ProManage.'
+                  ? 'This device blocks alerts for ProManage.'
                   : 'ProManage shows alerts on this device.',
             ),
             value: alerts.enabled,
@@ -298,8 +321,7 @@ class _NotificationSettingsCardState
                 children: [
                   Expanded(
                     child: Text(
-                      'Open System Settings, go to Notifications, select '
-                      'ProManage and allow alerts. Then press "Ask again".',
+                      _allowAlertsHint(),
                       key: const Key('settings_alerts_blocked_text'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
