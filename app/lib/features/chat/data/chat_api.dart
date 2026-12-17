@@ -242,7 +242,7 @@ class ChatApi {
     String lastReadMessageId,
   ) async {
     try {
-      final response = await _dio.put<Map<String, dynamic>>(
+      final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/chats/$roomId/read',
         data: {'lastReadMessageId': lastReadMessageId},
       );

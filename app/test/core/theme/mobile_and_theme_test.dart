@@ -35,6 +35,33 @@ class _FakeNotifApi extends Fake implements NotificationApi {
   }
 }
 
+class _UnreadNotifApi extends Fake implements NotificationApi {
+  @override
+  Future<NotificationPage> listNotifications({
+    bool unreadOnly = false,
+    int page = 0,
+    int size = 50,
+  }) async {
+    return NotificationPage(
+      items: [
+        AppNotification(
+          id: 'n1',
+          projectId: 'p1',
+          kind: 'TASK_ASSIGNED',
+          title: 'Task assigned: a long notification title that must wrap',
+          body: 'A longer body text that needs several lines on a phone screen.',
+          linkRoute: '/tasks/1',
+          createdAt: DateTime.utc(2026, 12, 10),
+        ),
+      ],
+      unreadCount: 1,
+      page: 0,
+      totalPages: 1,
+      totalElements: 1,
+    );
+  }
+}
+
 UserSummary _pmUser() => const UserSummary(
   id: 'pm-1',
   email: 'pm@promanage.local',
@@ -158,7 +185,7 @@ void main() {
   testWidgets(
     'NotificationsScreen renders without overflow in light and dark themes at 380x700',
     (tester) async {
-      tester.view.physicalSize = const Size(380, 700);
+      tester.view.physicalSize = const Size(360, 700);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
@@ -171,7 +198,7 @@ void main() {
                   AuthState(status: AuthStatus.authenticated, user: _pmUser()),
                 ),
               ),
-              notificationApiProvider.overrideWithValue(_FakeNotifApi()),
+              notificationApiProvider.overrideWithValue(_UnreadNotifApi()),
             ],
             child: MaterialApp(
               theme: AppTheme.light(),

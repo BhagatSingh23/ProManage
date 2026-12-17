@@ -223,6 +223,30 @@ void main() {
   );
 
   testWidgets(
+    'Dashboard renders on a phone-size screen without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final api = _FakeDashboardApi(({
+        bool includeArchived = false,
+        int activityLimit = 10,
+      }) async => _sampleSummary(scope: 'PM', dlqCount: 2));
+
+      await tester.pumpWidget(_pumpDashboard(_user('PM'), api));
+      await tester.pumpAndSettle();
+
+      // Scroll to the bottom so every section is built and laid out.
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.textContaining('Recent Notifications'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Team Lead sees multi-team leadership scope without PM DLQ card',
     (tester) async {
       final api = _FakeDashboardApi(({

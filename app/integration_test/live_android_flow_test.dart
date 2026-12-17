@@ -87,7 +87,7 @@ void main() {
     await tester.tap(find.text('Chats').last);
     await _waitFor(tester, find.widgetWithText(AppBar, 'Chats'));
 
-    await tester.tap(find.text('Notifications').last);
+    await tester.tap(find.byKey(const Key('mobile_tab_/notifications')));
     await _waitFor(tester, find.widgetWithText(AppBar, 'Notifications'));
 
     // 2) The five sections behind the "More" tab.

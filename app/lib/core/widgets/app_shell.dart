@@ -43,8 +43,9 @@ const List<NavItem> kMobileBottomItems = [
   ),
   NavItem(label: 'Projects', route: '/projects', icon: Icons.folder_outlined),
   NavItem(label: 'Chats', route: '/chats', icon: Icons.chat_bubble_outline),
+  // "Alerts" keeps the phone label short so it does not wrap or lift the tab.
   NavItem(
-    label: 'Notifications',
+    label: 'Alerts',
     route: '/notifications',
     icon: Icons.notifications_outlined,
   ),
@@ -166,16 +167,28 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
               child: Row(
                 children: [
-                  Icon(Icons.hub_outlined, color: theme.colorScheme.primary),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.hub_outlined,
+                      size: 20,
+                      color: theme.colorScheme.onPrimary,
+                    ),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'ProManage',
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -190,19 +203,36 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
             if (user != null)
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${user.email} (${user.globalRole})',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 16,
+                      backgroundColor: theme.colorScheme.secondaryContainer,
+                      child: Text(
+                        (user.fullName?.isNotEmpty == true
+                                ? user.fullName!
+                                : user.email)
+                            .substring(0, 1)
+                            .toUpperCase(),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${user.email} (${user.globalRole})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             const Divider(),
@@ -341,6 +371,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         destinations: [
           ...kMobileBottomItems.map(
             (item) => NavigationDestination(
+              key: Key('mobile_tab_${item.route}'),
               icon: withBadge(Icon(item.icon), badgeFor(item.route)),
               label: item.label,
             ),

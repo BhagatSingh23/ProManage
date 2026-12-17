@@ -246,7 +246,9 @@ class EmployeeProfileContent extends StatelessWidget {
     final canMutate = isPm && employee.status != 'LEFT';
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+      ),
       children: [
         if (actionError != null)
           InlineErrorBanner(message: actionError!, onDismiss: onDismissError),

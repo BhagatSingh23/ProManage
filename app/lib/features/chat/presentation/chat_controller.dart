@@ -204,6 +204,7 @@ class ChatController extends Notifier<ChatRoomsState> {
   StreamSubscription<ChatWsEvent>? _wsSub;
   final Map<String, Timer> _typingTimers = {};
   bool _initialized = false;
+  String? _activeUserId;
   DateTime? _lastUnknownRoomRefresh;
   static const int _syncChunkSize = 20;
   static const Duration _unknownRoomRefreshThrottle = Duration(seconds: 30);
@@ -213,26 +214,36 @@ class ChatController extends Notifier<ChatRoomsState> {
     final auth = ref.watch(authControllerProvider);
     ref.onDispose(() {
       _wsSub?.cancel();
+      _wsSub = null;
       for (final t in _typingTimers.values) {
         t.cancel();
       }
       _typingTimers.clear();
     });
 
-    if (auth.status == AuthStatus.authenticated && !_initialized) {
-      _initialized = true;
-      Future.microtask(() {
-        loadRooms();
-        _connectWs();
-      });
-    } else if (auth.status != AuthStatus.authenticated) {
-      _initialized = false;
-      _wsSub?.cancel();
-      _wsSub = null;
-      _ws.disconnect();
-      return const ChatRoomsState();
+    if (auth.status == AuthStatus.authenticated) {
+      final userId = auth.user?.id;
+      if (!_initialized || _activeUserId != userId) {
+        _initialized = true;
+        _activeUserId = userId;
+        Future.microtask(() {
+          loadRooms();
+          _connectWs();
+        });
+        return const ChatRoomsState(isLoading: true);
+      }
+      // Same user after an auth state refresh: keep the loaded rooms and
+      // listen for live events again (the rebuild dropped the old listener).
+      _wsSub ??= _ws.events.listen(_onWsEvent);
+      return state;
     }
-    return const ChatRoomsState(isLoading: true);
+
+    _initialized = false;
+    _activeUserId = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    _ws.disconnect();
+    return const ChatRoomsState();
   }
 
   ChatApi get _api => ref.read(chatApiProvider);
@@ -247,6 +258,8 @@ class ChatController extends Notifier<ChatRoomsState> {
   void onAppResumed() {
     final auth = ref.read(authControllerProvider);
     if (auth.status != AuthStatus.authenticated) return;
+    // The first connect is already scheduled right after sign-in.
+    if (_wsSub == null) return;
     if (_ws.status == WsConnectionStatus.disconnected ||
         _ws.status == WsConnectionStatus.reconnecting) {
       _ws.connect();

@@ -185,6 +185,7 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
     final isPm = user?.isPm == true;
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
     final includeArchived = ref.watch(includeArchivedTeamsProvider);
     final teamsAsync = ref.watch(teamsPagedProvider);
 
@@ -192,13 +193,15 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
       appBar: AppBar(
         title: const Text('Teams'),
         actions: [
-          OutlinedButton.icon(
-            key: const Key('open_hierarchy_button'),
-            onPressed: () => context.go('/hierarchy'),
-            icon: const Icon(Icons.account_tree_outlined),
-            label: const Text('Hierarchy'),
-          ),
-          const SizedBox(width: 8),
+          if (!isNarrow) ...[
+            OutlinedButton.icon(
+              key: const Key('open_hierarchy_button'),
+              onPressed: () => context.go('/hierarchy'),
+              icon: const Icon(Icons.account_tree_outlined),
+              label: const Text('Hierarchy'),
+            ),
+            const SizedBox(width: 8),
+          ],
           IconButton(
             tooltip: 'Refresh',
             onPressed: () {
@@ -207,7 +210,7 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
             },
             icon: const Icon(Icons.refresh),
           ),
-          if (isPm) ...[
+          if (!isNarrow && isPm) ...[
             const SizedBox(width: 4),
             FilledButton.icon(
               key: const Key('teams_create_button'),
@@ -216,26 +219,52 @@ class _TeamsScreenState extends ConsumerState<TeamsScreen> {
               label: const Text('Create Team'),
             ),
           ],
-          const SizedBox(width: 16),
+          SizedBox(width: isNarrow ? 4 : 16),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isNarrow ? 16 : 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (isNarrow)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('open_hierarchy_button'),
+                      onPressed: () => context.go('/hierarchy'),
+                      icon: const Icon(Icons.account_tree_outlined),
+                      label: const Text('Hierarchy'),
+                    ),
+                    if (isPm)
+                      FilledButton.icon(
+                        key: const Key('teams_create_button'),
+                        onPressed: _openCreateTeamDialog,
+                        icon: const Icon(Icons.group_add_outlined),
+                        label: const Text('Create Team'),
+                      ),
+                  ],
+                ),
+              ),
             Row(
               children: [
-                Text(
-                  isPm
-                      ? 'All project teams'
-                      : 'Teams you are a member of',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Text(
+                    isPm
+                        ? 'All project teams'
+                        : 'Teams you are a member of',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text('Include archived'),
                     const SizedBox(width: 8),

@@ -61,6 +61,16 @@ class FakeAuthController extends AuthController {
   AuthState build() => initial;
 }
 
+class MutableAuthController extends AuthController {
+  final AuthState initial;
+  MutableAuthController(this.initial);
+
+  @override
+  AuthState build() => initial;
+
+  void emit(AuthState next) => state = next;
+}
+
 class FakeChatApi extends ChatApi {
   List<ChatRoomSummary> roomsToReturn;
   final ChatRoomDetail? detailToReturn;
@@ -345,6 +355,82 @@ void main() {
       );
       await notifier.retryMessage('r1', 'fixed-cid-123');
       expect(api.sentClientMessageIds, ['fixed-cid-123', 'fixed-cid-123']);
+    });
+
+    test('reloads rooms after sign-out and sign-in as another user', () async {
+      ChatRoomSummary room(String id, String name) => ChatRoomSummary(
+        id: id,
+        projectId: 'p1',
+        roomType: ChatRoomType.team,
+        name: name,
+        status: ChatRoomStatus.active,
+        memberCount: 2,
+        latestSeq: 0,
+        lastReadSeq: 0,
+        unreadCount: 0,
+        updatedAt: DateTime.utc(2026, 12, 9),
+      );
+      final api = FakeChatApi(roomsToReturn: [room('r-pm', 'Leadership')]);
+      final auth = MutableAuthController(
+        const AuthState(
+          status: AuthStatus.authenticated,
+          user: UserSummary(
+            id: 'u-pm',
+            email: 'pm@test.local',
+            globalRole: 'PM',
+            status: 'ACTIVE',
+          ),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authControllerProvider.overrideWith(() => auth),
+          chatApiProvider.overrideWithValue(api),
+          chatWsClientProvider.overrideWithValue(
+            ChatWsClient(
+              fetchTicket: () async => 't',
+              wsUri: 'ws://127.0.0.1:8080/ws/chat',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // The chat screen is open while the first user is signed in.
+      final sub = container.listen(chatControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.read(chatControllerProvider).rooms.single.name,
+        'Leadership',
+      );
+
+      // Sign out: the login page closes the chat screen and its listener.
+      sub.close();
+      auth.emit(const AuthState.unauthenticated());
+      await Future<void>.delayed(Duration.zero);
+
+      api.roomsToReturn = [room('r-eng', 'Engineering')];
+      auth.emit(
+        const AuthState(
+          status: AuthStatus.authenticated,
+          user: UserSummary(
+            id: 'u-emp',
+            email: 'emp@test.local',
+            globalRole: 'EMPLOYEE',
+            status: 'ACTIVE',
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      // The new user opens the chat screen.
+      final sub2 = container.listen(chatControllerProvider, (_, _) {});
+      addTearDown(sub2.close);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      final state = container.read(chatControllerProvider);
+      expect(state.isLoading, isFalse);
+      expect(state.rooms.single.name, 'Engineering');
     });
   });
 
@@ -922,6 +1008,169 @@ void main() {
 
       expect(find.byTooltip('Refresh chats'), findsNothing);
       expect(find.byIcon(Icons.refresh), findsNothing);
+    });
+
+    testWidgets('ChatRoomScreen fits on a narrow phone screen', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final sentAt = DateTime.utc(2026, 12, 9);
+
+      final api = FakeChatApi(
+        roomsToReturn: [roomSummary()],
+        detailToReturn: roomDetail(),
+        pageToReturn: ChatMessagePage(
+          roomId: 'r1',
+          items: [
+            ChatMessage(
+              messageId: 'm1',
+              roomId: 'r1',
+              seq: 1,
+              senderType: 'USER',
+              senderUserId: 'u1',
+              senderName: 'Aarav Mehta',
+              body:
+                  'A long message body that must wrap across several lines on '
+                  'a narrow phone screen without any overflow problems.',
+              createdAt: sentAt,
+            ),
+            ChatMessage(
+              messageId: 'm2',
+              roomId: 'r1',
+              seq: 2,
+              senderType: 'USER',
+              senderUserId: 'u1',
+              senderName:
+                  'A Very Long Sender Display Name That Keeps Going On',
+              body: 'Message with edit and delete buttons',
+              createdAt: sentAt,
+            ),
+            ChatMessage(
+              messageId: 'm3',
+              roomId: 'r1',
+              seq: 3,
+              senderType: 'USER',
+              senderUserId: 'u2',
+              senderName: 'Meera Iyer',
+              body: 'Deleted message',
+              createdAt: sentAt,
+              deletedAt: sentAt,
+            ),
+            ChatMessage(
+              messageId: 'm4',
+              roomId: 'r1',
+              seq: 4,
+              senderType: 'GITHUB',
+              senderSnapshotName: 'octocat',
+              body: 'octocat pushed 1 commit to main in acme/backend-api.',
+              createdAt: sentAt,
+              github: const ChatGithubMetadata(
+                repoFullName: 'acme/backend-api',
+                eventName: 'push',
+                branch: 'main',
+                url: 'https://github.com/acme/backend-api/tree/main',
+                actorLogin: 'octocat',
+                actorName: 'octocat',
+              ),
+            ),
+            ChatMessage(
+              messageId: 'm5',
+              roomId: 'r1',
+              seq: 5,
+              senderType: 'USER',
+              senderUserId: 'u1',
+              senderName: 'Aarav Mehta',
+              body: 'See the attached file.',
+              createdAt: sentAt,
+              attachments: const [
+                ChatAttachment(
+                  attachmentId: 'a1',
+                  fileName:
+                      'a very long attachment file name that should not break the layout.pdf',
+                  contentType: 'application/pdf',
+                  sizeBytes: 240347,
+                  downloadUrl: 'https://example.test/cv.pdf',
+                ),
+              ],
+            ),
+          ],
+          latestSeq: 5,
+          oldestSeq: 1,
+          newestSeq: 5,
+          hasMore: false,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => FakeAuthController(
+                const AuthState(
+                  status: AuthStatus.authenticated,
+                  user: UserSummary(
+                    id: 'u1',
+                    email: 'aarav@test.local',
+                    globalRole: 'EMPLOYEE',
+                    status: 'ACTIVE',
+                  ),
+                ),
+              ),
+            ),
+            chatApiProvider.overrideWithValue(api),
+            wsConnectorProvider.overrideWithValue((_) async => FakeTransport()),
+          ],
+          child: const MaterialApp(home: ChatRoomScreen(roomId: 'r1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('A long message body'), findsOneWidget);
+    });
+
+    testWidgets('ChatRoomScreen opens at the newest message', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final api = FakeChatApi(
+        roomsToReturn: [roomSummary(latestSeq: 30)],
+        detailToReturn: roomDetail(latestSeq: 30),
+        pageToReturn: ChatMessagePage(
+          roomId: 'r1',
+          items: [
+            for (var i = 1; i <= 30; i++) message('m$i', i),
+          ],
+          latestSeq: 30,
+          hasMore: false,
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(
+              () => FakeAuthController(
+                const AuthState(
+                  status: AuthStatus.authenticated,
+                  user: UserSummary(
+                    id: 'u1',
+                    email: 'aarav@test.local',
+                    globalRole: 'EMPLOYEE',
+                    status: 'ACTIVE',
+                  ),
+                ),
+              ),
+            ),
+            chatApiProvider.overrideWithValue(api),
+            wsConnectorProvider.overrideWithValue((_) async => FakeTransport()),
+          ],
+          child: const MaterialApp(home: ChatRoomScreen(roomId: 'r1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('msg 30'), findsOneWidget);
+      expect(find.text('msg 1'), findsNothing);
     });
   });
 }

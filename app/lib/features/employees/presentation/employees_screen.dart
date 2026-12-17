@@ -202,6 +202,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
 
     final filter = ref.watch(employeeFilterProvider);
     final dirAsync = ref.watch(employeesPagedProvider);
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       appBar: AppBar(
@@ -215,21 +216,37 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
             },
             icon: const Icon(Icons.refresh),
           ),
-          const SizedBox(width: 4),
-          FilledButton.icon(
-            key: const Key('employees_add_button'),
-            onPressed: _openCreateDialog,
-            icon: const Icon(Icons.person_add_outlined),
-            label: const Text('Add Employee'),
-          ),
-          const SizedBox(width: 16),
+          if (!isNarrow) ...[
+            const SizedBox(width: 4),
+            FilledButton.icon(
+              key: const Key('employees_add_button'),
+              onPressed: _openCreateDialog,
+              icon: const Icon(Icons.person_add_outlined),
+              label: const Text('Add Employee'),
+            ),
+            const SizedBox(width: 16),
+          ] else
+            const SizedBox(width: 4),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isNarrow ? 16 : 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (isNarrow)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    key: const Key('employees_add_button'),
+                    onPressed: _openCreateDialog,
+                    icon: const Icon(Icons.person_add_outlined),
+                    label: const Text('Add Employee'),
+                  ),
+                ),
+              ),
             if (_bannerError != null)
               InlineErrorBanner(
                 message: _bannerError!,

@@ -34,21 +34,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
-          FilterChip(
-            label: const Text('Unread only'),
-            selected: state.unreadOnly,
-            onSelected: (v) => ref
-                .read(notificationsControllerProvider.notifier)
-                .setUnreadOnly(v),
-          ),
-          const SizedBox(width: 8),
-          if (state.unreadCount > 0)
-            TextButton(
-              onPressed: () => ref
-                  .read(notificationsControllerProvider.notifier)
-                  .markAllRead(),
-              child: const Text('Mark all read'),
-            ),
           IconButton(
             tooltip: 'Refresh notifications',
             onPressed: () =>
@@ -59,6 +44,31 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       ),
       body: Column(
         children: [
+          // Kept in the body so the controls wrap on phone screens.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  label: const Text('Unread only'),
+                  selected: state.unreadOnly,
+                  onSelected: (v) => ref
+                      .read(notificationsControllerProvider.notifier)
+                      .setUnreadOnly(v),
+                ),
+                if (state.unreadCount > 0)
+                  TextButton(
+                    onPressed: () => ref
+                        .read(notificationsControllerProvider.notifier)
+                        .markAllRead(),
+                    child: const Text('Mark all read'),
+                  ),
+              ],
+            ),
+          ),
           if (state.actionError != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

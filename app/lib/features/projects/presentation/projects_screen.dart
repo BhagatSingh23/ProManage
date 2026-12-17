@@ -89,7 +89,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         data: (project) {
           if (project != null) {
             return ListView(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(
+                MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+              ),
               children: [
                 Card(
                   child: Padding(
@@ -134,7 +136,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           }
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(
+              MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+            ),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),

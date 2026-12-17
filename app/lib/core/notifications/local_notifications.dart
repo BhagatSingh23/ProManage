@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,8 +56,11 @@ class PluginLocalNotifications implements LocalNotifications {
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+  final void Function(String route)? onTapRoute;
   bool _initialized = false;
   int _nextId = 1;
+
+  PluginLocalNotifications({this.onTapRoute});
 
   @override
   bool get isAvailable => _initialized;
@@ -77,6 +82,7 @@ class PluginLocalNotifications implements LocalNotifications {
         appName: 'ProManage',
         appUserModelId: 'com.promanage.ProManage',
         guid: 'b7c3f2b0-9a1e-4c2d-8e6f-3a5b7c9d1e2f',
+        groupName: 'ProManage',
       );
       await _plugin.initialize(
         settings: const InitializationSettings(
@@ -86,8 +92,26 @@ class PluginLocalNotifications implements LocalNotifications {
           linux: linux,
           windows: windows,
         ),
+        onDidReceiveNotificationResponse: (response) {
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            onTapRoute?.call(payload);
+          }
+        },
       );
       _initialized = true;
+      // A tap on a notification can also start the app from closed.
+      try {
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final payload = launch?.notificationResponse?.payload;
+        if (launch?.didNotificationLaunchApp == true &&
+            payload != null &&
+            payload.isNotEmpty) {
+          onTapRoute?.call(payload);
+        }
+      } catch (_) {
+        // Launch details are not available on every platform.
+      }
     } catch (error) {
       debugPrint('Local notifications unavailable: $error');
     }
@@ -194,8 +218,21 @@ class PluginLocalNotifications implements LocalNotifications {
         importance: Importance.high,
         priority: Priority.high,
       ),
-      iOS: DarwinNotificationDetails(),
-      macOS: DarwinNotificationDetails(),
+      // Show alerts even while the app is in the foreground.
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+        presentBadge: true,
+      ),
+      macOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+        presentBadge: true,
+      ),
       linux: LinuxNotificationDetails(),
       windows: WindowsNotificationDetails(),
     );
@@ -213,8 +250,44 @@ class PluginLocalNotifications implements LocalNotifications {
   }
 }
 
+/// Delivers the route stored in a tapped OS notification to the app, also
+/// when the app was closed and the tap started it.
+class NotificationTapBus {
+  final StreamController<String> _controller =
+      StreamController<String>.broadcast();
+  String? _pendingRoute;
+
+  Stream<String> get stream => _controller.stream;
+
+  void emit(String route) {
+    if (route.isEmpty) return;
+    if (_controller.hasListener) {
+      _controller.add(route);
+    } else {
+      _pendingRoute = route;
+    }
+  }
+
+  String? takePending() {
+    final route = _pendingRoute;
+    _pendingRoute = null;
+    return route;
+  }
+
+  void dispose() {
+    _controller.close();
+  }
+}
+
+final notificationTapBusProvider = Provider<NotificationTapBus>((ref) {
+  final bus = NotificationTapBus();
+  ref.onDispose(bus.dispose);
+  return bus;
+});
+
 final localNotificationsProvider = Provider<LocalNotifications>((ref) {
-  final notifier = PluginLocalNotifications();
+  final bus = ref.watch(notificationTapBusProvider);
+  final notifier = PluginLocalNotifications(onTapRoute: bus.emit);
   notifier.initialize();
   return notifier;
 });

@@ -3,16 +3,9 @@ import 'package:promanage_app/core/config/app_config.dart';
 
 void main() {
   group('AppConfig.resolveBaseUrl', () {
-    test('uses 10.0.2.2:8080 by default on Android', () {
+    test('uses 127.0.0.1:8080 by default on every platform', () {
       expect(
-        AppConfig.resolveBaseUrl(configuredUrl: '', isAndroidOverride: true),
-        'http://10.0.2.2:8080',
-      );
-    });
-
-    test('uses 127.0.0.1:8080 by default on desktop platforms', () {
-      expect(
-        AppConfig.resolveBaseUrl(configuredUrl: '', isAndroidOverride: false),
+        AppConfig.resolveBaseUrl(configuredUrl: ''),
         'http://127.0.0.1:8080',
       );
     });
@@ -21,7 +14,6 @@ void main() {
       expect(
         AppConfig.resolveBaseUrl(
           configuredUrl: 'https://api.promanage.internal:8443/',
-          isAndroidOverride: true,
         ),
         'https://api.promanage.internal:8443',
       );

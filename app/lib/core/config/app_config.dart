@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 const String kEnvApiBaseUrl = String.fromEnvironment('API_BASE_URL');
@@ -8,17 +7,12 @@ class AppConfig {
 
   const AppConfig({required this.apiBaseUrl});
 
-  static String resolveBaseUrl({
-    String? configuredUrl,
-    bool? isAndroidOverride,
-  }) {
+  static String resolveBaseUrl({String? configuredUrl}) {
     final raw = (configuredUrl ?? kEnvApiBaseUrl).trim();
     if (raw.isNotEmpty) {
       return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
     }
-    final isAndroid =
-        isAndroidOverride ??
-        (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+    // Phones use `adb reverse` or API_BASE_URL to reach the backend here.
     return 'http://127.0.0.1:8080';
   }
 }

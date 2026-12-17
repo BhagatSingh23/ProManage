@@ -36,7 +36,9 @@ class DashboardScreen extends ConsumerWidget {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+        ),
         children: [
           if (user != null)
             Card(
@@ -47,7 +49,9 @@ class DashboardScreen extends ConsumerWidget {
                   children: [
                     Text(
                       'Welcome, ${user.fullName?.isNotEmpty == true ? user.fullName : user.email}',
-                      style: theme.textTheme.titleLarge,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -70,7 +74,9 @@ class DashboardScreen extends ConsumerWidget {
               child: LoadingStateView(message: 'Loading project...'),
             ),
             error: (err, _) => ErrorStateView(
-              message: err is ApiException ? err.displayMessage : err.toString(),
+              message: err is ApiException
+                  ? err.displayMessage
+                  : err.toString(),
               onRetry: () => ref.read(currentProjectProvider.notifier).reload(),
             ),
             data: (project) {
@@ -99,15 +105,18 @@ class DashboardScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             Icons.workspaces_outline,
                             color: theme.colorScheme.primary,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            project.name,
-                            style: theme.textTheme.titleLarge,
+                          Expanded(
+                            child: Text(
+                              project.name,
+                              style: theme.textTheme.titleLarge,
+                            ),
                           ),
                         ],
                       ),
@@ -163,7 +172,9 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
             error: (err, _) => ErrorStateView(
-              message: err is ApiException ? err.displayMessage : err.toString(),
+              message: err is ApiException
+                  ? err.displayMessage
+                  : err.toString(),
               onRetry: () =>
                   ref.read(dashboardSummaryProvider.notifier).reload(),
             ),
@@ -216,10 +227,7 @@ class _LeadershipDashboardSection extends StatelessWidget {
               spacing: 8,
               runSpacing: 4,
               children: [
-                Text(
-                  'Leadership Dashboard',
-                  style: theme.textTheme.titleLarge,
-                ),
+                Text('Leadership Dashboard', style: theme.textTheme.titleLarge),
                 Chip(
                   label: Text(
                     summary.isPmScope
@@ -241,8 +249,7 @@ class _LeadershipDashboardSection extends StatelessWidget {
           const EmptyStateView(
             icon: Icons.analytics_outlined,
             title: 'No Teams in Scope',
-            subtitle:
-                'Create a team or assign team leadership to view task distribution and team workload.',
+            subtitle: 'Create a team or assign team leadership to view task distribution and team workload.',
           )
         else ...[
           Wrap(
@@ -252,7 +259,8 @@ class _LeadershipDashboardSection extends StatelessWidget {
               _MetricCard(
                 label: 'Teams',
                 value: '${summary.totalTeams}',
-                subtitle: '${summary.activeTeams} active, ${summary.archivedTeams} archived',
+                subtitle:
+                    '${summary.activeTeams} active, ${summary.archivedTeams} archived',
               ),
               _MetricCard(
                 label: 'Distinct Members',
@@ -264,7 +272,8 @@ class _LeadershipDashboardSection extends StatelessWidget {
               _MetricCard(
                 label: 'Tasks',
                 value: '${summary.totalTasks}',
-                subtitle: '${summary.activeTasks} open, $completionPct% complete',
+                subtitle:
+                    '${summary.activeTasks} open, $completionPct% complete',
               ),
               _MetricCard(
                 label: 'Overdue',
@@ -294,8 +303,11 @@ class _LeadershipDashboardSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
                     children: [
                       Text(
                         'Task Status Distribution',
@@ -311,9 +323,7 @@ class _LeadershipDashboardSection extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: summary.taskCountsByStatus.entries
-                        .map(
-                          (e) => Chip(label: Text('${e.key}: ${e.value}')),
-                        )
+                        .map((e) => Chip(label: Text('${e.key}: ${e.value}')))
                         .toList(),
                   ),
                 ],
@@ -361,7 +371,9 @@ class _LeadershipDashboardSection extends StatelessWidget {
                         Chip(label: Text('Completed: ${team.completedTasks}')),
                         Chip(label: Text('Overdue: ${team.overdueTasks}')),
                         Chip(label: Text('Upcoming: ${team.upcomingTasks}')),
-                        Chip(label: Text('Unassigned: ${team.unassignedTasks}')),
+                        Chip(
+                          label: Text('Unassigned: ${team.unassignedTasks}'),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -390,8 +402,11 @@ class _LeadershipDashboardSection extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
                     Text(
                       'Recent Notifications (${summary.unreadNotificationsCount} unread)',

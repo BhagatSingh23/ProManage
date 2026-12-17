@@ -544,7 +544,9 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
           final theme = Theme.of(context);
 
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(
+              MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+            ),
             children: [
               if (_bannerError != null)
                 InlineErrorBanner(
@@ -565,9 +567,13 @@ class _TeamDetailScreenState extends ConsumerState<TeamDetailScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Text(
-                                      team.name,
-                                      style: theme.textTheme.headlineSmall,
+                                    Flexible(
+                                      child: Text(
+                                        team.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.headlineSmall,
+                                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     StatusBadge(status: team.status),
