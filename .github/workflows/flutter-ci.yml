@@ -80,6 +80,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev
 
+      - name: Install unzip for Flutter SDK setup
+        if: matrix.target == 'windows'
+        shell: powershell
+        run: |
+          choco install unzip --yes --no-progress
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            throw 'The unzip command is required by the Flutter setup action.'
+          }
+
       - name: Set up Flutter 3.50.1
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
