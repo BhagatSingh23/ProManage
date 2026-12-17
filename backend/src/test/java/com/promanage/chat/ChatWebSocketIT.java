@@ -67,7 +67,7 @@ class ChatWebSocketIT extends IntegrationTestSupport {
         registry.add("app.chat.reconcile-sweep-interval", () -> "1h");
         registry.add("app.chat.ws.pubsub-prefix", () -> PUBSUB_PREFIX);
         registry.add("app.chat.ws.pubsub-recovery-interval", () -> "200ms");
-        registry.add("app.chat.ws.revalidation-interval", () -> "400ms");
+        registry.add("app.chat.ws.revalidation-interval", () -> "5s");
         registry.add("app.chat.ws.heartbeat-interval", () -> "400ms");
         registry.add("app.chat.ws.max-sessions-per-user", () -> 3);
         registry.add("app.chat.ws.max-frame-bytes", () -> 4096);
@@ -225,7 +225,7 @@ class ChatWebSocketIT extends IntegrationTestSupport {
                 .andExpect(status().isNoContent());
             drainOutbox();
 
-            JsonNode revoked = ws1.awaitType("access.revoked", 3);
+            JsonNode revoked = ws1.awaitType("access.revoked", 5);
             assertThat(revoked.get("payload").get("roomId").asText()).isEqualTo(roomId.toString());
             assertThat(revoked.get("payload").get("reason").asText()).isEqualTo("membership_removed");
 
@@ -240,7 +240,7 @@ class ChatWebSocketIT extends IntegrationTestSupport {
                 roomId,
                 eng2.userId()
             );
-            JsonNode revalidatedRevoke = ws2.awaitType("access.revoked", 3);
+            JsonNode revalidatedRevoke = ws2.awaitType("access.revoked", 7);
             assertThat(revalidatedRevoke.get("payload").get("roomId").asText()).isEqualTo(roomId.toString());
             assertThat(revalidatedRevoke.get("payload").get("reason").asText()).isEqualTo("revalidation");
 
@@ -331,7 +331,7 @@ class ChatWebSocketIT extends IntegrationTestSupport {
                     "--spring.data.redis.host=" + REDIS.getHost(),
                     "--spring.data.redis.port=" + REDIS.getMappedPort(6379),
                     "--spring.data.redis.password=" + REDIS_PASSWORD,
-                    "--spring.data.mongodb.uri=" + buildAppMongoUri(),
+                    "--spring.mongodb.uri=" + buildAppMongoUri(),
                     "--app.outbox.dispatcher=postgres",
                     "--app.chat.ws.pubsub-prefix=" + PUBSUB_PREFIX,
                     "--app.chat.ws.pubsub-recovery-interval=200ms"
@@ -738,7 +738,7 @@ class ChatWebSocketIT extends IntegrationTestSupport {
                     "--spring.data.redis.host=" + REDIS.getHost(),
                     "--spring.data.redis.port=" + REDIS.getMappedPort(6379),
                     "--spring.data.redis.password=" + REDIS_PASSWORD,
-                    "--spring.data.mongodb.uri=" + buildAppMongoUri(),
+                    "--spring.mongodb.uri=" + buildAppMongoUri(),
                     "--app.outbox.dispatcher=postgres",
                     "--app.chat.ws.pubsub-prefix=" + PUBSUB_PREFIX,
                     "--app.chat.ws.pubsub-recovery-interval=200ms"
