@@ -12,11 +12,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GIT_CONFIG_COUNT: '1'
-  GIT_CONFIG_KEY_0: init.defaultObjectFormat
-  GIT_CONFIG_VALUE_0: sha256
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -29,6 +24,10 @@ jobs:
     steps:
       - name: Checkout full history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
@@ -46,6 +45,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
         with:
           ref: ${{ github.ref }}
 
@@ -79,6 +82,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
         with:
           ref: ${{ github.ref }}
 
