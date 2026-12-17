@@ -141,11 +141,11 @@ public abstract class IntegrationTestSupport {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         registry.add("spring.data.redis.password", () -> REDIS_PASSWORD);
-        registry.add("spring.data.mongodb.uri", () ->
-            "mongodb://" + APP_USER + ":" + APP_PASSWORD
-                + "@" + MONGO.getHost() + ":" + MONGO.getMappedPort(27017)
-                + "/" + dbTag + "?authSource=" + dbTag
-        );
+        String mongoUri = "mongodb://" + APP_USER + ":" + APP_PASSWORD
+            + "@" + MONGO.getHost() + ":" + MONGO.getMappedPort(27017)
+            + "/" + dbTag + "?authSource=" + dbTag;
+        registry.add("spring.mongodb.uri", () -> mongoUri);
+        registry.add("spring.data.mongodb.uri", () -> mongoUri);
         registry.add("app.outbox.redis.stream-prefix", () -> "promanage:test:" + dbTag + ":shard");
         registry.add("app.outbox.redis.dlq-stream", () -> "promanage:test:" + dbTag + ":dlq");
         // One Redis instance is shared by every test class, so endpoint rate-limit

@@ -56,7 +56,11 @@ public class ProductionConfigValidator implements InitializingBean {
         requireStrong("DB_APP_PASSWORD", environment.getProperty("spring.datasource.password"), 0);
         requireStrong("FLYWAY_PASSWORD", environment.getProperty("spring.flyway.password"), 0);
         requireStrong("REDIS_PASSWORD", environment.getProperty("spring.data.redis.password"), 0);
-        requireStrong("MONGO_URI", environment.getProperty("spring.data.mongodb.uri"), 0);
+        requireStrong(
+            "MONGO_URI",
+            environment.getProperty("spring.mongodb.uri", environment.getProperty("spring.data.mongodb.uri")),
+            0
+        );
         if (properties.getStorage().getMinio().isEnabled()) {
             requireStrong("MINIO_ACCESS_KEY", properties.getStorage().getMinio().getAccessKey(), 0);
             requireStrong("MINIO_SECRET_KEY", properties.getStorage().getMinio().getSecretKey(), 0);
